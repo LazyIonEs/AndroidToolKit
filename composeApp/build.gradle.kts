@@ -129,6 +129,7 @@ compose.desktop {
                 "java.security.jgss",
                 "java.sql",
                 "jdk.management",
+                "jdk.net",
                 "jdk.security.auth",
                 "jdk.unsupported"
             )

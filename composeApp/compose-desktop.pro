@@ -55,10 +55,12 @@
 -keep class * implements coil3.util.DecoderServiceLoaderTarget { *; }
 -keep class * implements coil3.util.FetcherServiceLoaderTarget { *; }
 
-# Ktor Apache5 HTTP client engine and atomic/volatile fields.
+# Ktor Apache5 HTTP client engine, serialization SPI, and atomic/volatile fields.
 -keep class io.ktor.client.HttpClientEngineContainer { *; }
 -keep class * implements io.ktor.client.HttpClientEngineContainer { *; }
 -keep class io.ktor.client.engine.apache5.** { *; }
+-keep class io.ktor.serialization.kotlinx.KotlinxSerializationExtensionProvider { *; }
+-keep class * implements io.ktor.serialization.kotlinx.KotlinxSerializationExtensionProvider { *; }
 -keepclassmembers class io.ktor.** {
     volatile <fields>;
 }

@@ -231,7 +231,6 @@ kotlin {
 
             // HTTP transport (including Apache5) stays behind UpdateRepository.
             implementation(libs.ktor.client.core)
-            implementation(libs.ktor.client.cio)
             implementation(libs.ktor.client.apache5)
             implementation(libs.ktor.client.logging)
             implementation(libs.ktor.client.content.negotiation)
