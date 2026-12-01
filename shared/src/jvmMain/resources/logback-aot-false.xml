@@ -1,0 +1,3 @@
+<included>
+    <include resource="logback-${env}.xml" />
+</included>
