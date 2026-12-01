@@ -25,8 +25,9 @@ import org.tool.kit.tests.support.ImmediatePreferencesRepository
 class StartupUpdateTest {
     @Test fun enabledStartupWaitsForReadyAndRunsOnlyOnceAcrossPreferenceAndThemeChanges() = startup(true)
     @Test fun disabledStartupStaysSilentEvenIfTheSettingIsEnabledLater() = startup(false)
+    @Test fun aotTrainingRunSkipsStartupUpdateCheckEvenWhenEnabled() = startup(enabled = true, isAotTrainingRun = true)
 
-    private fun startup(enabled: Boolean) = runDesktopComposeUiTest(width = 800, height = 572) {
+    private fun startup(enabled: Boolean, isAotTrainingRun: Boolean = false) = runDesktopComposeUiTest(width = 800, height = 572) {
         val preferences = ImmediatePreferencesRepository(PreferencesSnapshot(ready = false))
         val checks = AtomicInteger()
         val owner = DefaultArchitectureComponentsOwner(enforceMainThread = false)
@@ -47,13 +48,13 @@ class StartupUpdateTest {
         try {
             setContent {
                 CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                    KoinIsolatedContext(container) { App() }
+                    KoinIsolatedContext(container) { App(isAotTrainingRun = isAotTrainingRun) }
                 }
             }
             waitForIdle()
             assertEquals(0, checks.get(), "Default true must not start a request before loading")
             runOnIdle { preferences.completeInitialLoad(enabled) }
-            if (enabled) waitUntil { checks.get() == 1 } else waitForIdle()
+            if (enabled && !isAotTrainingRun) waitUntil { checks.get() == 1 } else waitForIdle()
             runOnIdle {
                 preferences.change(PreferenceChange.Theme(ThemePreference.DARK))
                 preferences.change(PreferenceChange.AlwaysShowLabel(true))
@@ -62,7 +63,7 @@ class StartupUpdateTest {
             waitForIdle()
             onNodeWithText("设置").performClick()
             waitForIdle()
-            assertEquals(if (enabled) 1 else 0, checks.get())
+            assertEquals(if (enabled && !isAotTrainingRun) 1 else 0, checks.get())
         } finally { runOnIdle { owner.setLifecycleState(Lifecycle.State.DESTROYED); container.close() } }
     }
 }

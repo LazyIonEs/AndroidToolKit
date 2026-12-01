@@ -1,3 +1,4 @@
+import org.jetbrains.compose.desktop.application.dsl.AotMode
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
@@ -18,7 +19,8 @@ val kitCopyright: String by project
 val kitVendor: String by project
 val kitLicenseFile: String by project
 
-val javaLanguageVersion = JavaLanguageVersion.of(21)
+val javaLanguageVersion = JavaLanguageVersion.of(25)
+val javaVendor = JvmVendorSpec.JETBRAINS
 
 // Group and version
 group = "org.tool.kit"
@@ -37,6 +39,7 @@ kotlin {
     // Java toolchain configuration
     jvmToolchain {
         languageVersion.set(javaLanguageVersion)
+        vendor.set(javaVendor)
     }
 
     // Target configuration
@@ -63,7 +66,7 @@ kotlin {
 // Kotlin compiler options
 tasks.withType<KotlinCompile>().configureEach {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_21)
+        jvmTarget.set(JvmTarget.JVM_25)
         freeCompilerArgs.add("-opt-in=kotlin.RequiresOptIn")
     }
 }
@@ -72,6 +75,7 @@ tasks.withType<KotlinCompile>().configureEach {
 tasks.withType<JavaExec>().configureEach {
     javaLauncher.set(javaToolchains.launcherFor {
         languageVersion.set(javaLanguageVersion)
+        vendor.set(javaVendor)
     })
 }
 
@@ -82,6 +86,10 @@ tasks.withType<JavaExec>().configureEach {
 compose.desktop {
     application {
         mainClass = "org.tool.kit.MainKt"
+        javaHome = javaToolchains.launcherFor {
+            languageVersion.set(javaLanguageVersion)
+            vendor.set(javaVendor)
+        }.get().metadata.installationPath.asFile.absolutePath
 
         // Determine build environment
         val env = if (project.gradle.startParameter.taskNames.any {
@@ -186,6 +194,20 @@ compose.desktop {
             optimize.set(true)
             joinOutputJars.set(true)
             configurationFiles.from(project.file("compose-desktop.pro"))
+        }
+
+        // AOT startup optimization configuration for release builds
+        val aotModeProperty = providers.gradleProperty("aotMode").orNull
+        val aotLoggingProperty = providers.gradleProperty("aotLogging").orNull?.toBooleanStrictOrNull() ?: false
+        buildTypes.release.aot {
+            mode = when (aotModeProperty?.lowercase()) {
+                "none" -> AotMode.None
+                "appcds-auto" -> AotMode.AppCdsAuto
+                "appcds-prebuild" -> AotMode.AppCdsPrebuild
+                null, "", "aot-prebuild" -> AotMode.AotPrebuild
+                else -> error("Unsupported aotMode: $aotModeProperty")
+            }
+            logging = aotLoggingProperty
         }
     }
 }

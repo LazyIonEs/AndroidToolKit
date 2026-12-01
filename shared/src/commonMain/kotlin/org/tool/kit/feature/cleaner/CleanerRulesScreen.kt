@@ -737,7 +737,7 @@ private fun <T> RuleConnectedButtons(
                 modifier = Modifier.width(buttonWidth),
                 enabled = editable,
                 contentPadding = contentPadding,
-                colors = ToggleButtonDefaults.elevatedToggleButtonColors(
+                colors = ElevatedToggleButtonDefaults.colors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ),
                 shapes = when (index) {

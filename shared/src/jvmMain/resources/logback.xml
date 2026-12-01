@@ -1,7 +1,8 @@
 <configuration>
 
     <property name="env" value="${app.log.env:-debug}" />
+    <property name="aotTraining" value="${compose.aot.training-run:-false}" />
 
-    <include resource="logback-${env}.xml" />
+    <include resource="logback-aot-${aotTraining}.xml" />
 
 </configuration>

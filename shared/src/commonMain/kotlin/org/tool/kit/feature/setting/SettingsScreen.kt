@@ -27,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ElevatedToggleButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChipDefaults
@@ -362,7 +363,7 @@ private fun KeyStore(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit)
                                 onIntent(SettingsIntent.StoreType(destStoreType))
                             },
                             modifier = Modifier.defaultMinSize(minWidth = 120.dp),
-                            colors = ToggleButtonDefaults.elevatedToggleButtonColors(),
+                            colors = ElevatedToggleButtonDefaults.colors(),
                             shapes =
                                 when (index) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -419,7 +420,7 @@ private fun KeyStore(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit)
                                 onIntent(SettingsIntent.StoreSize(destStoreSize))
                             },
                             modifier = Modifier.defaultMinSize(minWidth = 120.dp),
-                            colors = ToggleButtonDefaults.elevatedToggleButtonColors(),
+                            colors = ElevatedToggleButtonDefaults.colors(),
                             shapes =
                                 when (index) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -493,7 +494,7 @@ private fun Conventional(
                                 onIntent(SettingsIntent.Theme(theme))
                             },
                             modifier = Modifier.weight(1f),
-                            colors = ToggleButtonDefaults.elevatedToggleButtonColors(),
+                            colors = ElevatedToggleButtonDefaults.colors(),
                             shapes =
                                 when (index) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()

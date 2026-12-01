@@ -111,7 +111,7 @@ private fun IconLayoutButtons(detail: Boolean, onSelect: (Boolean) -> Unit) {
             ToggleButton(
                 checked = checked, onCheckedChange = { onSelect(index == 1) },
                 modifier = Modifier.weight(1f).testTag(if (index == 0) "icon-layout-overview" else "icon-layout-detail"),
-                colors = ToggleButtonDefaults.elevatedToggleButtonColors(
+                colors = ElevatedToggleButtonDefaults.colors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ),

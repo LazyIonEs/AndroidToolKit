@@ -47,6 +47,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     name: Build for ${{ matrix.name }}
     needs: get-version
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -57,7 +58,7 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: "jetbrains"
-          java-version: "21"
+          java-version: "25"
           architecture: x64
 
       - name: Setup JDK (ARM64)
@@ -65,10 +66,19 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: "jetbrains"
-          java-version: "21"
+          java-version: "25"
           architecture: aarch64
 
+      - name: Package Release Distribution (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y xvfb
+          fi
+          xvfb-run -a ./gradlew packageReleaseDistributionForCurrentOS
+
       - name: Package Release Distribution
+        if: runner.os != 'Linux'
         run: ./gradlew packageReleaseDistributionForCurrentOS
 
       - name: Rename Windows Files

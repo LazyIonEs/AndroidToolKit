@@ -71,15 +71,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 /** 将已创建的 Koin 容器接入 Compose，随后组合应用根页面。 */
 @Suppress("DEPRECATION") // The root wrapper supplies Koin's Compose context.
 @Composable
-fun App() {
+fun App(isAotTrainingRun: Boolean = false) {
     KoinContext(koin = getKoin()) {
-        AppRoute()
+        AppRoute(isAotTrainingRun)
     }
 }
 
 /** 持有根级主题与更新状态，初始设置就绪后按配置触发一次静默更新检查。 */
 @Composable
-private fun AppRoute() {
+private fun AppRoute(isAotTrainingRun: Boolean) {
     val appViewModel = koinViewModel<AppViewModel>()
     val updateViewModel = koinViewModel<UpdateViewModel>()
     val shell by appViewModel.uiState.collectAsStateWithLifecycle()
@@ -100,8 +100,8 @@ private fun AppRoute() {
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (appViewModel.startupUpdateEnabled()) {
+    LaunchedEffect(isAotTrainingRun) {
+        if (!isAotTrainingRun && appViewModel.startupUpdateEnabled()) {
             updateViewModel.onIntent(UpdateIntent.Check(showMessage = false))
         }
     }

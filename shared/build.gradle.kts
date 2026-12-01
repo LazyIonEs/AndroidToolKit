@@ -121,7 +121,8 @@ tasks.register("rustTasks") {
     dependsOn(generateRustBindings, copyRustLibrary)
 }
 
-val javaLanguageVersion = JavaLanguageVersion.of(21)
+val javaLanguageVersion = JavaLanguageVersion.of(25)
+val javaVendor = JvmVendorSpec.JETBRAINS
 
 // Group and version
 group = "org.tool.kit"
@@ -131,6 +132,7 @@ kotlin {
     // Java toolchain
     jvmToolchain {
         languageVersion.set(javaLanguageVersion)
+        vendor.set(javaVendor)
     }
 
     // Target configuration
@@ -278,7 +280,7 @@ kotlin {
 // Kotlin compiler options
 tasks.withType<KotlinCompile>().configureEach {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_21)
+        jvmTarget.set(JvmTarget.JVM_25)
         freeCompilerArgs.add("-opt-in=kotlin.RequiresOptIn")
     }
 }
@@ -308,7 +310,10 @@ val compileDomainBoundary = tasks.register<JavaExec>("compileDomainBoundary") {
     // Invoke the existing compiler directly so no application compiler plugins are inherited.
     classpath(configurations.named("kotlinCompilerClasspath"))
     mainClass.set("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler")
-    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(javaLanguageVersion) })
+    javaLauncher.set(javaToolchains.launcherFor {
+        languageVersion.set(javaLanguageVersion)
+        vendor.set(javaVendor)
+    })
     val destination = layout.buildDirectory.dir("architecture/domain-classes")
     val classpathReport = layout.buildDirectory.file("architecture/domain-classpath.txt")
     inputs.files(domainBoundarySources, domainBoundaryLibraries)
@@ -317,7 +322,7 @@ val compileDomainBoundary = tasks.register<JavaExec>("compileDomainBoundary") {
     doFirst {
         destination.get().asFile.deleteRecursively()
         destination.get().asFile.mkdirs()
-        setArgs(listOf("-no-stdlib", "-no-reflect", "-jvm-target", "21", "-classpath", domainBoundaryLibraries.asPath,
+        setArgs(listOf("-no-stdlib", "-no-reflect", "-jvm-target", "25", "-classpath", domainBoundaryLibraries.asPath,
             "-d", destination.get().asFile.absolutePath) + domainBoundarySources.files.sortedBy { it.path }.map { it.absolutePath })
     }
     doLast {
