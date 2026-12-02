@@ -1,5 +1,6 @@
 package org.tool.kit.data.source
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -10,6 +11,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.ZipFile
 
+private val logger = KotlinLogging.logger("ApkDexInspector")
 private const val MAX_DEX_BYTES = 64 * 1024 * 1024
 private val DEX_ENTRY_PATTERN = Regex("classes\\d*\\.dex")
 
@@ -30,7 +32,8 @@ internal suspend fun inspectApkDexPackages(path: String): Set<String>? = try {
                     zip.getInputStream(entry).use { it.readNBytes(MAX_DEX_BYTES + 1) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    logger.debug(error) { "读取 DEX 条目失败: path=$path, entry=${entry.name}" }
                     continue
                 }
                 if (bytes.size > MAX_DEX_BYTES) continue
@@ -38,8 +41,9 @@ internal suspend fun inspectApkDexPackages(path: String): Set<String>? = try {
                     packages.addAll(readDexClassPackages(bytes))
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (error: Exception) {
                     // Ignore malformed individual DEX entries while keeping valid ones.
+                    logger.debug(error) { "解析 DEX 条目失败，已跳过: path=$path, entry=${entry.name}" }
                 }
             }
             packages
@@ -47,7 +51,8 @@ internal suspend fun inspectApkDexPackages(path: String): Set<String>? = try {
     }
 } catch (cancelled: CancellationException) {
     throw cancelled
-} catch (_: Exception) {
+} catch (error: Exception) {
+    logger.warn(error) { "扫描 APK DEX 包名失败: path=$path" }
     null
 }
 

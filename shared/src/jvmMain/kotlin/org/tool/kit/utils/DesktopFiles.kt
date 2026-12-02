@@ -26,7 +26,7 @@ import java.util.zip.ZipFile
  * @Version     : 1.0
  */
 
-private val logger = KotlinLogging.logger("Utils")
+private val logger = KotlinLogging.logger("DesktopFiles")
 
 /**
  * 获取下载目录
@@ -124,18 +124,26 @@ fun File.getFileLength(): Long {
  * 在文件夹中打开
  */
 fun browseFileDirectory(file: File?) {
-    if (file == null || !file.exists()) return
-    if (Desktop.getDesktop().isSupported(Desktop.Action.BROWSE_FILE_DIR)) {
-        Desktop.getDesktop().browseFileDirectory(file)
-    } else {
-        if (isWindows) {
-            Runtime.getRuntime().exec(arrayOf("explorer", "/select,", file.absolutePath))
-        } else if (isMac) {
-            Runtime.getRuntime().exec(arrayOf("open", "-R", file.absolutePath))
-        } else if (isLinux) {
-            if (runCommand(arrayOf("xdg-open", file.absolutePath))) return
-            if (runCommand(arrayOf("gnome-open", file.absolutePath))) return
+    if (file == null || !file.exists()) {
+        logger.warn { "打开目录跳过，目标文件不存在: path=${file?.absolutePath}" }
+        return
+    }
+    try {
+        if (Desktop.getDesktop().isSupported(Desktop.Action.BROWSE_FILE_DIR)) {
+            Desktop.getDesktop().browseFileDirectory(file)
+        } else {
+            if (isWindows) {
+                Runtime.getRuntime().exec(arrayOf("explorer", "/select,", file.absolutePath))
+            } else if (isMac) {
+                Runtime.getRuntime().exec(arrayOf("open", "-R", file.absolutePath))
+            } else if (isLinux) {
+                if (runCommand(arrayOf("xdg-open", file.absolutePath))) return
+                if (runCommand(arrayOf("gnome-open", file.absolutePath))) return
+            }
         }
+    } catch (e: Exception) {
+        logger.warn(e) { "在文件管理器中打开失败: path=${file.absolutePath}" }
+        throw e
     }
 }
 
@@ -145,17 +153,17 @@ private fun runCommand(command: Array<String>): Boolean {
         val p = Runtime.getRuntime().exec(command) ?: return false
         try {
             val value = p.exitValue()
-            return if (value == 0) {
-                false
-            } else {
-                false
+            if (value != 0) {
+                logger.warn { "runCommand 进程退出异常: command=${command.joinToString(" ")}, exitCode=$value" }
             }
-        } catch (e: IllegalThreadStateException) {
-            logger.error(e) { "runCommand 执行命令异常, 异常信息: ${e.message}" }
+            return false
+        } catch (_: IllegalThreadStateException) {
+            // Process is still running in the background after launch.
+            logger.debug { "runCommand 进程仍在运行: command=${command.joinToString(" ")}" }
             return true
         }
     } catch (e: IOException) {
-        logger.error(e) { "runCommand 执行命令异常, 异常信息: ${e.message}" }
+        logger.error(e) { "runCommand 执行命令异常: command=${command.joinToString(" ")}" }
         return false
     }
 }
@@ -168,7 +176,7 @@ fun renameManifestPackage(
     targetSdkVersion: String
 ) {
     val doc = XmlUtils.loadDocument(file)
-    logger.info { "generateApktool ${doc.getUserData("package")}" }
+    logger.debug { "更新 AndroidManifest.xml: packageName=$packageName, minSdk=$minSdkVersion, targetSdk=$targetSdkVersion" }
 
     val manifest = doc.firstChild
     val attrs = manifest.attributes

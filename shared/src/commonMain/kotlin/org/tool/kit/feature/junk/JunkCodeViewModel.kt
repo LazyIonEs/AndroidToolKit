@@ -3,6 +3,7 @@ package org.tool.kit.feature.junk
 import androidx.compose.material3.SnackbarDuration
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.jetbrains.compose.resources.getString
@@ -13,6 +14,8 @@ import org.tool.kit.domain.usecase.*
 import org.tool.kit.feature.app.*
 import org.tool.kit.model.JunkMode
 import org.tool.kit.shared.generated.resources.*
+
+private val logger = KotlinLogging.logger("JunkCode")
 
 /** 管理单个与批量 AAR 草稿，随字段变化计算体积估计，提交时固定所选模式的参数。 */
 class JunkCodeViewModel(
@@ -130,9 +133,24 @@ class JunkCodeViewModel(
                         UiMessage.Text(getString(Res.string.build_end, outcome.result.totalBytes.formatRoundedAarSize())),
                         actionLabel = getString(Res.string.jump), withDismissAction = true, duration = SnackbarDuration.Short,
                         action = SnackbarAction.OpenDirectory(outcome.result.outputPath))
-                    is GenerateJunkCodeOutcome.Failure -> SnackbarMessage(outcome.message?.let(UiMessage::Text) ?: UiMessage.Resource(Res.string.build_failure))
+                    is GenerateJunkCodeOutcome.Failure -> {
+                        logger.warn { "垃圾代码生成失败: outputPath=${request.outputPath}, reason=${outcome.message ?: "unknown"}" }
+                        SnackbarMessage(outcome.message?.let(UiMessage::Text) ?: UiMessage.Resource(Res.string.build_failure))
+                    }
                 }
                 effects.send("junk-code", message, id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                logger.error(error) { "垃圾代码生成任务异常: outputPath=${request.outputPath}" }
+                currentCoroutineContext().ensureActive()
+                if (id == operationId) {
+                    effects.send(
+                        "junk-code",
+                        SnackbarMessage(error.message?.let(UiMessage::Text) ?: UiMessage.Resource(Res.string.build_failure)),
+                        id,
+                    )
+                }
             } finally { if (id == operationId) _uiState.update { it.copy(busy = false) } }
         }
     }

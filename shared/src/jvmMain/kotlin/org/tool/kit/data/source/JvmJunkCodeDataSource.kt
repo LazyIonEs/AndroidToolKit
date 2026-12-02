@@ -1,5 +1,6 @@
 package org.tool.kit.data.source
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -16,6 +17,8 @@ import org.tool.kit.data.generator.logJunkArchiveReport
 import java.io.File
 import java.nio.file.Files
 import kotlin.random.Random
+
+private val logger = KotlinLogging.logger("JunkCodeDataSource")
 
 class JvmJunkCodeDataSource(
     private val temporaryRoot: File,
@@ -37,6 +40,9 @@ class JvmJunkCodeDataSource(
             val defaults = policy ?: JunkGenerationPolicy(seed = random.nextLong())
             val seeded = request.seed?.let { defaults.copy(seed = it) } ?: defaults
             val runPolicy = if (strategy == null) seeded else seeded.copy(includeDtoStringAdapters = false, includeDtoComparison = false)
+            logger.info {
+                "开始生成垃圾代码: mode=${request.configuration::class.simpleName}, outputPath=${request.outputPath}, seed=${runPolicy.seed}"
+            }
             fun singlePolicy(): JunkGenerationPolicy = strategy?.let {
                 val id = Random(runPolicy.seed).nextInt(JunkGenerationProfile.CAPACITY)
                 runPolicy.copy(profile = JunkGenerationProfile(id, it.generatorVersion))
@@ -93,9 +99,18 @@ class JvmJunkCodeDataSource(
                 ensureActive()
                 val size = archives.sumOf { it.length() }
                 GeneratedJunkCode(result.path, archives.map { it.path }, size)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                logger.error(error) { "生成垃圾代码异常: outputPath=${request.outputPath}" }
+                throw error
             } finally {
                 // Synchronous generators and their structured batch children have returned before cleanup starts.
-                withContext(NonCancellable) { check(workspace.deleteRecursively()) { "Cannot clean junk workspace: ${workspace.path}" } }
+                withContext(NonCancellable) {
+                    val deleted = workspace.deleteRecursively()
+                    if (!deleted) logger.warn { "清理垃圾代码临时工作目录失败: workspace=${workspace.path}" }
+                    check(deleted) { "Cannot clean junk workspace: ${workspace.path}" }
+                }
             }
         }
     }

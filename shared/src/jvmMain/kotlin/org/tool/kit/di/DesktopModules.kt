@@ -5,6 +5,7 @@ import com.russhwolf.settings.coroutines.FlowSettings
 import kotlinx.coroutines.Dispatchers
 import org.koin.core.module.Module
 import org.koin.dsl.module
+import org.koin.dsl.onClose
 import org.tool.kit.core.coroutine.AppDispatchers
 import org.tool.kit.data.repository.JvmKeyStoreRepository
 import org.tool.kit.data.repository.JvmSigningProfileRepository
@@ -50,11 +51,15 @@ private fun desktopDataModule() = module {
     single { org.tool.kit.data.source.Aapt2Locator() }
     single { org.tool.kit.data.source.Aapt2DataSource(get(), get(), get<AppDispatchers>().io) }
     single { org.tool.kit.data.source.ApkIconDataSource(get<AppDispatchers>().io) }
+    single { org.tool.kit.data.source.createDesktopHttpClient() } onClose { it?.close() }
+    single<org.tool.kit.data.source.rules.LibRulesTransport> {
+        org.tool.kit.data.source.rules.KtorLibRulesTransport(get<AppDispatchers>().io, get())
+    }
     single<org.tool.kit.domain.repository.ApkInformationRepository> { org.tool.kit.data.repository.JvmApkInformationRepository(get(), get(), get<AppDispatchers>().io) }
-    single<org.tool.kit.domain.repository.LibRulesRepository> { org.tool.kit.data.repository.JvmLibRulesRepository(get<AppDispatchers>().io) }
+    single<org.tool.kit.domain.repository.LibRulesRepository> { org.tool.kit.data.repository.JvmLibRulesRepository(get<AppDispatchers>().io, get()) }
     single<org.tool.kit.feature.apk.ApkIconDecoder> { org.tool.kit.platform.JvmApkIconDecoder(get<AppDispatchers>().io) }
     single<org.tool.kit.feature.apk.LibRuleIconDecoder> { org.tool.kit.platform.JvmLibRuleIconDecoder(get(), get<AppDispatchers>().io) }
-    single<org.tool.kit.domain.repository.UpdateRepository> { org.tool.kit.data.repository.JvmUpdateRepository(get()) }
+    single<org.tool.kit.domain.repository.UpdateRepository> { org.tool.kit.data.repository.JvmUpdateRepository(get(), get()) }
     single<org.tool.kit.feature.app.ClipboardWriter> { org.tool.kit.platform.JvmClipboardWriter(get<AppDispatchers>().main) }
     single<StorageRepository> { JvmStorageRepository(get<AppDispatchers>().io) }
     single<org.tool.kit.domain.repository.SignatureRepository> { org.tool.kit.data.repository.JvmSignatureRepository(get<AppDispatchers>().io) }

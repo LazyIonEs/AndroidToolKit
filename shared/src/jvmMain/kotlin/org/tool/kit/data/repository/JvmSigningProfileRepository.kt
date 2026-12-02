@@ -1,5 +1,7 @@
 package org.tool.kit.data.repository
 
+import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -27,6 +29,8 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
+private val logger = KotlinLogging.logger("SigningProfileRepository")
+
 /** 密码用系统凭据库持有的密钥加密，展开列表时只读取路径和别名。 */
 internal class JvmSigningProfileRepository(
     private val io: CoroutineDispatcher,
@@ -43,44 +47,75 @@ internal class JvmSigningProfileRepository(
         override fun toString() = "Passwords(redacted)"
     }
 
-    override suspend fun list(): List<SavedSigningProfile> = withContext(io) { read().map(Record::profile) }
+    override suspend fun list(): List<SavedSigningProfile> = withContext(io) {
+        try {
+            read().map(Record::profile)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            logger.error { "读取签名配置列表失败 (${e.javaClass.simpleName})" }
+            throw e
+        }
+    }
 
     override suspend fun load(profile: SavedSigningProfile): SigningCredentials? = withContext(io) {
-        val record = read().firstOrNull { it.profile() == profile } ?: return@withContext null
-        val encrypted = Base64.getDecoder().decode(record.encryptedPasswords)
-        val iv = encrypted.copyOfRange(0, IV_SIZE)
-        val key = vaultMutex.withLock { vaultKey() }
-        val cipher = cipher(Cipher.DECRYPT_MODE, key, iv, profile)
-        val decoded = cipher.doFinal(encrypted, IV_SIZE, encrypted.size - IV_SIZE)
         try {
-            val passwords = Json.decodeFromString<Passwords>(decoded.decodeToString())
-            SigningCredentials(profile.path, passwords.store, profile.alias, passwords.alias)
-        } finally {
-            decoded.fill(0)
+            val record = read().firstOrNull { it.profile() == profile }
+            if (record == null) {
+                logger.debug { "加载签名配置未命中: path=${profile.path}, alias=${profile.alias}" }
+                return@withContext null
+            }
+            val encrypted = Base64.getDecoder().decode(record.encryptedPasswords)
+            val iv = encrypted.copyOfRange(0, IV_SIZE)
+            val key = vaultMutex.withLock { vaultKey() }
+            val cipher = cipher(Cipher.DECRYPT_MODE, key, iv, profile)
+            val decoded = cipher.doFinal(encrypted, IV_SIZE, encrypted.size - IV_SIZE)
+            try {
+                val passwords = Json.decodeFromString<Passwords>(decoded.decodeToString())
+                logger.debug { "加载签名配置成功: path=${profile.path}, alias=${profile.alias}" }
+                SigningCredentials(profile.path, passwords.store, profile.alias, passwords.alias)
+            } finally {
+                decoded.fill(0)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            // Do not log decrypted bytes, passwords, or cipher exception details.
+            logger.error { "加载签名配置失败 (${e.javaClass.simpleName}): path=${profile.path}, alias=${profile.alias}" }
+            throw e
         }
     }
 
     override suspend fun save(credentials: SigningCredentials): List<SavedSigningProfile> = withContext(io) {
         val profile = SavedSigningProfile(credentials.path, requireNotNull(credentials.alias))
-        vaultMutex.withLock {
-            Files.createDirectories(file.parent)
-            // 多个应用进程也按顺序读取和替换文件，共用同一个凭据库密钥。
-            FileChannel.open(file.resolveSibling("${file.fileName}.lock"), CREATE, WRITE).use { channel ->
-                channel.lock().use {
-                    val records = read()
-                    val iv = ByteArray(IV_SIZE).also(random::nextBytes)
-                    val cipher = cipher(Cipher.ENCRYPT_MODE, vaultKey(createIfMissing = records.isEmpty()), iv, profile)
-                    val passwords = Json.encodeToString(Passwords(credentials.storePassword, credentials.aliasPassword)).encodeToByteArray()
-                    val encrypted = try {
-                        Base64.getEncoder().encodeToString(iv + cipher.doFinal(passwords))
-                    } finally {
-                        passwords.fill(0)
+        try {
+            vaultMutex.withLock {
+                Files.createDirectories(file.parent)
+                // 多个应用进程也按顺序读取和替换文件，共用同一个凭据库密钥。
+                FileChannel.open(file.resolveSibling("${file.fileName}.lock"), CREATE, WRITE).use { channel ->
+                    channel.lock().use {
+                        val records = read()
+                        val iv = ByteArray(IV_SIZE).also(random::nextBytes)
+                        val cipher = cipher(Cipher.ENCRYPT_MODE, vaultKey(createIfMissing = records.isEmpty()), iv, profile)
+                        val passwords = Json.encodeToString(Passwords(credentials.storePassword, credentials.aliasPassword)).encodeToByteArray()
+                        val encrypted = try {
+                            Base64.getEncoder().encodeToString(iv + cipher.doFinal(passwords))
+                        } finally {
+                            passwords.fill(0)
+                        }
+                        val updated = listOf(Record(profile.path, profile.alias, encrypted)) + records.filterNot { it.profile() == profile }
+                        write(updated)
+                        logger.info { "保存签名配置成功: path=${profile.path}, alias=${profile.alias}, totalCount=${updated.size}" }
+                        updated.map(Record::profile)
                     }
-                    val updated = listOf(Record(profile.path, profile.alias, encrypted)) + records.filterNot { it.profile() == profile }
-                    write(updated)
-                    updated.map(Record::profile)
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            // Do not log credentials or vault exception details.
+            logger.error { "保存签名配置失败 (${e.javaClass.simpleName}): path=${profile.path}, alias=${profile.alias}" }
+            throw e
         }
     }
 

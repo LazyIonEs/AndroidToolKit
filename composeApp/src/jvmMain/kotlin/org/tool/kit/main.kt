@@ -10,14 +10,19 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.context.startKoin
 import org.tool.kit.app.shutdownAppSession
 import org.tool.kit.di.desktopModules
+import org.tool.kit.platform.installUncaughtExceptionLogger
+import org.tool.kit.platform.shutdownLogging
 import kotlin.time.Duration.Companion.milliseconds
 
 private val logger = KotlinLogging.logger("org.tool.kit.main")
+
 /** 创建应用容器并完成首屏初始化，再进入桌面事件循环；任何退出路径都幂等释放会话。 */
 fun main() {
+    installUncaughtExceptionLogger()
     val isAotTrainingRun = System.getProperty("compose.aot.training-run").toBoolean()
-    val container = startKoin { modules(desktopModules()) }
+    logger.info { "应用进程启动: aotTraining=$isAotTrainingRun" }
     try {
+        val container = startKoin { modules(desktopModules()) }
         // main() is outside the EDT/composition; physical initialization runs on IO before Window creation.
         kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
             container.koin.get<org.tool.kit.app.AppBootstrap>().prepare()
@@ -47,7 +52,11 @@ fun main() {
                 }
             }
         }
+    } catch (throwable: Throwable) {
+        logger.error(throwable) { "应用主流程启动或运行失败" }
+        throw throwable
     } finally {
         shutdownAppSession()
+        shutdownLogging()
     }
 }

@@ -2,6 +2,7 @@ package org.tool.kit.feature.cleaner
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,6 +42,8 @@ data class CleanerRulesUiState(
     val validation get() = validateCleanerRules(draft.copy(maxDepth = depthText.toIntOrNull() ?: 0))
     val canSave get() = !loading && !saving && !unsupported && validation.valid
 }
+
+private val logger = KotlinLogging.logger("CleanerRules")
 
 class CleanerRulesViewModel(private val repository: CleanerRulesRepository) : ViewModel() {
     private val mutableState = MutableStateFlow(CleanerRulesUiState())
@@ -202,7 +205,8 @@ class CleanerRulesViewModel(private val repository: CleanerRulesRepository) : Vi
                 mutableState.update { it.copy(saving = false, saved = true, tryRun = tryRun) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                logger.error(error) { "保存清理规则失败: tryRun=$tryRun" }
                 mutableState.update { it.copy(saving = false, saveFailed = true) }
             }
         }

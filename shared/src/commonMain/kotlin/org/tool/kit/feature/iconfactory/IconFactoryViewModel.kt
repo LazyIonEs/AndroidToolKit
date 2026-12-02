@@ -2,6 +2,7 @@ package org.tool.kit.feature.iconfactory
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.jetbrains.compose.resources.getString
@@ -14,6 +15,8 @@ import org.tool.kit.domain.usecase.GenerateIconsUseCase
 import org.tool.kit.feature.app.*
 import org.tool.kit.shared.generated.resources.*
 import org.tool.kit.utils.isImage
+
+private val logger = KotlinLogging.logger("IconFactory")
 
 /** 分别维护已提交的图标设置、弹窗编辑草稿和生成结果，输入变化会使旧预览失效。 */
 class IconFactoryViewModel(
@@ -127,15 +130,33 @@ class IconFactoryViewModel(
         val revision = inputRevision
         previews.cancel()
         _uiState.update { it.copy(busy = true, result = null) }
+        val startNanos = System.nanoTime()
+        logger.info {
+            "开始生成应用图标: input=$input, outputPath=${form.outputPath}, fileDir=${form.fileDir}, iconDir=${form.iconDir}, iconName=${form.iconName}, lossless=${options.lossless}"
+        }
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 val outcome = generate(request)
                 currentCoroutineContext().ensureActive()
                 if (id != operationId || revision != inputRevision) return@launch
+                val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000
                 val paths = when (outcome) {
-                    is GenerateIconsOutcome.Success -> outcome.outputPaths
-                    is GenerateIconsOutcome.Failure -> outcome.outputPaths
-                    GenerateIconsOutcome.UnsupportedInput -> return@launch
+                    is GenerateIconsOutcome.Success -> {
+                        logger.info {
+                            "应用图标生成成功: outputDir=${outcome.outputDirectory}, count=${outcome.outputPaths.size}, elapsedMs=$elapsedMs"
+                        }
+                        outcome.outputPaths
+                    }
+                    is GenerateIconsOutcome.Failure -> {
+                        logger.warn {
+                            "应用图标生成失败: completedCount=${outcome.outputPaths.size}, reason=${outcome.message ?: "unknown"}, elapsedMs=$elapsedMs"
+                        }
+                        outcome.outputPaths
+                    }
+                    GenerateIconsOutcome.UnsupportedInput -> {
+                        logger.warn { "不支持的图标输入格式: input=$input" }
+                        return@launch
+                    }
                 }
                 val results = paths.map { preview(it) }
                 currentCoroutineContext().ensureActive()
@@ -152,6 +173,8 @@ class IconFactoryViewModel(
                 effects.send("icon-factory", message, id)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
+                val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000
+                logger.error(error) { "应用图标生成任务异常: input=$input, elapsedMs=$elapsedMs" }
                 currentCoroutineContext().ensureActive()
                 if (id == operationId && revision == inputRevision) {
                     _uiState.update { it.copy(result = emptyList()) }

@@ -2,12 +2,15 @@ package org.tool.kit.platform
 
 import androidx.annotation.FloatRange
 import androidx.annotation.IntRange
+import io.github.oshai.kotlinlogging.KotlinLogging
 import uniffi.toolkit.ToolKitRustException
 import uniffi.toolkit.mozJpeg
 import uniffi.toolkit.oxipng
 import uniffi.toolkit.quantize
 import uniffi.toolkit.resizeFir
 import uniffi.toolkit.resizePng
+
+private val logger = KotlinLogging.logger("RustImageProcessor")
 
 /**
  * 同步调用 Rust 缩放 PNG，在线性颜色空间处理透明通道。
@@ -25,8 +28,8 @@ fun resizePng(inputPath: String, outputPath: String, width: UInt, height: UInt, 
             inputPath = inputPath, outputPath = outputPath, dstWidth = width, dstHeight = height, typIdx = typIdx
         )
     } catch (e: ToolKitRustException) {
-        e.printStackTrace()
-        throw RustException(e.message)
+        logger.error(e) { "Rust resizePng 失败: input=$inputPath, output=$outputPath, size=${width}x$height, algorithm=$typIdx" }
+        throw RustException(e.message, e)
     }
 }
 
@@ -45,8 +48,8 @@ fun resizeFir(inputPath: String, outputPath: String, width: UInt, height: UInt, 
             inputPath = inputPath, outputPath = outputPath, dstWidth = width, dstHeight = height, typIdx = typIdx
         )
     } catch (e: ToolKitRustException) {
-        e.printStackTrace()
-        throw RustException(e.message)
+        logger.error(e) { "Rust resizeFir 失败: input=$inputPath, output=$outputPath, size=${width}x$height, algorithm=$typIdx" }
+        throw RustException(e.message, e)
     }
 }
 
@@ -79,8 +82,8 @@ fun quantize(
             preset = preset.toUByte()
         )
     } catch (e: ToolKitRustException) {
-        e.printStackTrace()
-        throw RustException(e.message)
+        logger.error(e) { "Rust quantize 失败: input=$inputPath, output=$outputPath, minimum=$minimum, target=$target, speed=$speed, preset=$preset" }
+        throw RustException(e.message, e)
     }
 }
 
@@ -103,11 +106,10 @@ fun oxipng(
             preset = preset.toUByte()
         )
     } catch (e: ToolKitRustException) {
-        e.printStackTrace()
-        throw RustException(e.message)
+        logger.error(e) { "Rust oxipng 失败: input=$inputPath, output=$outputPath, preset=$preset" }
+        throw RustException(e.message, e)
     }
 }
-
 
 /**
  * 使用 mozjpeg 解码并重新编码 JPEG；quality=100 仍是重新编码，不等同于无损复制。
@@ -122,9 +124,9 @@ fun mozJpeg(inputPath: String, outputPath: String, @FloatRange(from = 0.0, to = 
             inputPath = inputPath, outputPath = outputPath, quality = quality
         )
     } catch (e: ToolKitRustException) {
-        e.printStackTrace()
-        throw RustException(e.message)
+        logger.error(e) { "Rust mozJpeg 失败: input=$inputPath, output=$outputPath, quality=$quality" }
+        throw RustException(e.message, e)
     }
 }
 
-class RustException(message: String?) : Exception(message)
+class RustException(message: String?, cause: Throwable? = null) : Exception(message, cause)

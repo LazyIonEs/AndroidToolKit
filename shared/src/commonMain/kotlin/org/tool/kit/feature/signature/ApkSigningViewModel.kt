@@ -2,6 +2,7 @@ package org.tool.kit.feature.signature
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.jetbrains.compose.resources.getString
@@ -17,6 +18,8 @@ import org.tool.kit.feature.app.*
 import org.tool.kit.shared.generated.resources.*
 import org.tool.kit.utils.isApk
 import org.tool.kit.utils.isKey
+
+private val logger = KotlinLogging.logger("ApkSigning")
 
 /** 持有签名表单及异步校验结果，将一次提交转换为单个或批量签名请求。 */
 class ApkSigningViewModel(
@@ -152,7 +155,9 @@ class ApkSigningViewModel(
         operation()
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        // Never log credentials or exception details from profile store.
+        logger.warn { "签名配置操作失败 (${error.javaClass.simpleName})" }
         null
     }
 
@@ -231,9 +236,19 @@ class ApkSigningViewModel(
         _uiState.update { it.copy(busy = true) }
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
+                if (batch) {
+                    logger.info { "开始批量 APK 签名: count=${requests.size}, policy=${request.policy.name}" }
+                }
                 val outcomes = if (batch) sign.batch(requests) else listOf(sign(request))
                 currentCoroutineContext().ensureActive()
                 if (id != operationId) return@launch
+                if (batch) {
+                    val successCount = outcomes.count { it is SignApkOutcome.Success && it.outputExists }
+                    val failCount = outcomes.size - successCount
+                    logger.info {
+                        "批量 APK 签名完成: total=${outcomes.size}, success=$successCount, failed=$failCount, policy=${request.policy.name}"
+                    }
+                }
                 // 批量成功还要求每个输出实际存在，避免只因签名库正常返回就报告整批完成。
                 val outcome = if (batch && outcomes.any { it !is SignApkOutcome.Success || !it.outputExists })
                     SignApkOutcome.Failure(null) else outcomes.last()
@@ -253,6 +268,7 @@ class ApkSigningViewModel(
                 if (id == operationId) effects.send("apk-signing", message, id)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
+                logger.error(error) { "APK 签名任务异常: batch=$batch, policy=${request.policy.name}" }
                 currentCoroutineContext().ensureActive()
                 if (id == operationId) effects.send("apk-signing", SnackbarMessage(error.message?.let(UiMessage::Text)
                     ?: UiMessage.Resource(Res.string.signature_failed)), id)

@@ -2,8 +2,6 @@ package org.tool.kit.data.source.rules
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.apache5.Apache5
-import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.request.get
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
@@ -18,7 +16,6 @@ import kotlinx.coroutines.withContext
 import org.apache.commons.codec.binary.Hex
 import java.io.File
 import java.io.FileInputStream
-import java.net.ProxySelector
 import java.security.MessageDigest
 
 private val logger = KotlinLogging.logger("LibRulesTransport")
@@ -36,29 +33,13 @@ interface LibRulesTransport {
 
 class KtorLibRulesTransport(
     private val io: CoroutineDispatcher,
+    private val client: HttpClient,
 ) : LibRulesTransport {
 
-    private fun createClient(): HttpClient = HttpClient(Apache5) {
-        install(HttpRequestRetry) {
-            retryOnServerErrors(maxRetries = 1)
-            exponentialDelay()
-        }
-        engine {
-            customizeClient {
-                setProxySelector(ProxySelector.getDefault())
-            }
-        }
-    }
-
     override suspend fun fetchManifest(): RulesManifestDto = withContext(io) {
-        val client = createClient()
-        try {
-            val response = client.get("${RULES_DATA_ROOT}manifest.json")
-            require(response.status.isSuccess()) { "Manifest HTTP ${response.status.value}" }
-            rulesJson.decodeFromString<RulesManifestDto>(response.bodyAsText())
-        } finally {
-            client.close()
-        }
+        val response = client.get("${RULES_DATA_ROOT}manifest.json")
+        require(response.status.isSuccess()) { "Manifest HTTP ${response.status.value}" }
+        rulesJson.decodeFromString<RulesManifestDto>(response.bodyAsText())
     }
 
     override suspend fun downloadArtifact(
@@ -72,7 +53,8 @@ class KtorLibRulesTransport(
         destFile.parentFile?.let { parent -> if (!parent.exists()) parent.mkdirs() }
         if (destFile.exists()) destFile.delete()
 
-        val client = createClient()
+        val startNanos = System.nanoTime()
+        logger.info { "开始下载规则库文件: relativePath=$normalizedPath, expectedSize=$expectedSize" }
         try {
             client.prepareGet("$RULES_DATA_ROOT$normalizedPath").execute { response ->
                 require(response.status.isSuccess()) { "Artifact HTTP ${response.status.value}" }
@@ -85,14 +67,15 @@ class KtorLibRulesTransport(
             require(actualSha256.equals(expectedSha256, ignoreCase = true)) {
                 "Artifact SHA-256 mismatch: expected $expectedSha256, got $actualSha256"
             }
+            val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000
+            logger.info { "规则库文件下载校验完成: relativePath=$normalizedPath, size=${destFile.length()}, elapsedMs=$elapsedMs" }
         } catch (cancelled: CancellationException) {
             destFile.delete()
             throw cancelled
         } catch (error: Throwable) {
+            logger.warn(error) { "规则库文件下载或校验失败: relativePath=$normalizedPath" }
             destFile.delete()
             throw error
-        } finally {
-            client.close()
         }
     }
 
@@ -103,28 +86,23 @@ class KtorLibRulesTransport(
         )
         var lastError: Exception? = null
         var sawNotFound = false
-        val client = createClient()
-        try {
-            for (url in urls) {
-                try {
-                    val response = client.get(url)
-                    if (response.status == HttpStatusCode.NotFound) {
-                        sawNotFound = true
-                        continue
-                    }
-                    if (response.status.isSuccess()) {
-                        return@withContext response.bodyAsText()
-                    }
-                    lastError = IllegalStateException("HTTP ${response.status.value} from $url")
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    logger.warn(error) { "Detail fetch failed for $url" }
-                    lastError = error
+        for (url in urls) {
+            try {
+                val response = client.get(url)
+                if (response.status == HttpStatusCode.NotFound) {
+                    sawNotFound = true
+                    continue
                 }
+                if (response.status.isSuccess()) {
+                    return@withContext response.bodyAsText()
+                }
+                lastError = IllegalStateException("HTTP ${response.status.value} from $url")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                logger.warn(error) { "Detail fetch failed for $url" }
+                lastError = error
             }
-        } finally {
-            client.close()
         }
         if (sawNotFound && lastError == null) return@withContext null
         if (lastError != null) throw lastError

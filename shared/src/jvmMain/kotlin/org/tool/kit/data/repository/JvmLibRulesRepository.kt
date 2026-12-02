@@ -7,7 +7,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.tool.kit.data.source.rules.CanonicalLibraryDto
-import org.tool.kit.data.source.rules.KtorLibRulesTransport
 import org.tool.kit.data.source.rules.LibRulesTransport
 import org.tool.kit.data.source.rules.LoadedRulesBundle
 import org.tool.kit.data.source.rules.SUPPORTED_RULES_SCHEMA
@@ -31,7 +30,7 @@ private val UUID_PATTERN = Regex("^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-
 
 class JvmLibRulesRepository(
     private val io: CoroutineDispatcher,
-    private val transport: LibRulesTransport = KtorLibRulesTransport(io),
+    private val transport: LibRulesTransport,
     private val storageRoot: File = defaultLibRulesStorageDir(),
     private val baselineStreamProvider: () -> InputStream = {
         requireNotNull(JvmLibRulesRepository::class.java.classLoader?.getResourceAsStream("lcrules/baseline-v5.zip")) {
@@ -72,6 +71,7 @@ class JvmLibRulesRepository(
                     detailCache[uuid] = parsed
                     return@withContext Result.success(resolveLocalizedDetail(parsed, uuid, ruleId, preferChinese))
                 } else {
+                    logger.warn { "本地规则详情缓存损坏，已删除: file=${diskFile.path}" }
                     diskFile.delete()
                 }
             }
@@ -91,10 +91,12 @@ class JvmLibRulesRepository(
 
     override suspend fun checkAndUpdate(): ApkRuleUpdateResult = withContext(io) {
         bundleMutex.withLock {
+            val startNanos = System.nanoTime()
             val current = loadBundleLocked()
             val stagingDir = File(storageRoot, "staging")
             val activeDir = File(storageRoot, "active")
             val backupDir = File(storageRoot, "backup")
+            logger.info { "开始检查 LibChecker 规则库更新: currentVersion=${current.metadata.dataVersion}" }
             try {
                 val manifest = transport.fetchManifest()
                 require(manifest.schemaVersion == SUPPORTED_RULES_SCHEMA) {
@@ -113,6 +115,8 @@ class JvmLibRulesRepository(
                     "Incompatible portable artifact version"
                 }
                 if (manifest.dataVersion <= current.metadata.dataVersion) {
+                    val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000
+                    logger.info { "LibChecker 规则库已是最新: version=${current.metadata.dataVersion}, elapsedMs=$elapsedMs" }
                     return@withLock ApkRuleUpdateResult(ApkRuleUpdateStatus.AlreadyUpToDate, current.metadata)
                 }
 
@@ -146,6 +150,10 @@ class JvmLibRulesRepository(
                 backupDir.deleteRecursively()
                 activeBundle = loaded
                 detailCache.clear()
+                val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000
+                logger.info {
+                    "LibChecker 规则库更新成功: oldVersion=${current.metadata.dataVersion}, newVersion=${loaded.metadata.dataVersion}, ruleCount=${loaded.metadata.ruleCount}, elapsedMs=$elapsedMs"
+                }
                 ApkRuleUpdateResult(ApkRuleUpdateStatus.Updated, loaded.metadata)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -177,17 +185,31 @@ class JvmLibRulesRepository(
         val backupFile = File(backupDir, "bundle-v5.zip")
         if (!activeFile.exists() && backupFile.exists()) {
             activeDir.mkdirs()
-            backupFile.renameTo(activeFile)
+            if (backupFile.renameTo(activeFile)) {
+                logger.info { "从备份恢复 LibChecker 规则库: file=${activeFile.path}" }
+            }
         }
         if (activeFile.isFile) {
-            val candidate = runCatching { loadBundleFromFile(activeFile, isBundled = false) }.getOrNull()
+            val loadedActive = runCatching { loadBundleFromFile(activeFile, isBundled = false) }
+            val candidate = loadedActive.getOrNull()
             if (candidate != null && candidate.metadata.dataVersion > baseline.metadata.dataVersion) {
                 backupDir.deleteRecursively()
+                logger.info {
+                    "已加载本地 LibChecker 规则库: source=active, dataVersion=${candidate.metadata.dataVersion}, ruleCount=${candidate.metadata.ruleCount}"
+                }
                 return candidate
+            }
+            if (loadedActive.isFailure) {
+                logger.warn(loadedActive.exceptionOrNull()) {
+                    "本地 LibChecker 规则库损坏，已回退内置基线版本: file=${activeFile.path}"
+                }
             }
             activeFile.delete()
         }
         backupDir.deleteRecursively()
+        logger.info {
+            "已加载内置 LibChecker 规则库: source=bundled, dataVersion=${baseline.metadata.dataVersion}, ruleCount=${baseline.metadata.ruleCount}"
+        }
         return baseline
     }
 

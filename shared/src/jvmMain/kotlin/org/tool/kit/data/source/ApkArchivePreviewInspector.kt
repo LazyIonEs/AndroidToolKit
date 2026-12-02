@@ -1,6 +1,7 @@
 package org.tool.kit.data.source
 
 import com.android.tools.apk.analyzer.BinaryXmlParser
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -15,6 +16,7 @@ import org.tool.kit.domain.apk.ApkIconSource
 import org.tool.kit.domain.apk.previewKind
 import java.util.zip.ZipFile
 
+private val logger = KotlinLogging.logger("ApkArchivePreview")
 private const val MAX_PREVIEW_XML_BYTES = 16 * 1024 * 1024
 private const val MAX_PREVIEW_IMAGE_BYTES = 32 * 1024 * 1024
 
@@ -47,7 +49,8 @@ internal suspend fun inspectApkArchiveEntryPreview(
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        logger.warn(error) { "预览归档条目失败: apkPath=$apkPath, entryPath=$entryPath" }
         null
     }
 }

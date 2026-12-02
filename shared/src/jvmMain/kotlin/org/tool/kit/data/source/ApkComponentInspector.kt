@@ -4,6 +4,7 @@ import com.android.tools.apk.analyzer.BinaryXmlParser
 import com.android.tools.apk.analyzer.ResourceIdResolver
 import com.google.devrel.gmscore.tools.apk.arsc.ResourceFile
 import com.google.devrel.gmscore.tools.apk.arsc.ResourceTableChunk
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -17,6 +18,7 @@ import org.w3c.dom.Element
 import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
 
+private val logger = KotlinLogging.logger("ApkComponentInspector")
 private const val MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 private const val MAX_ARSC_BYTES = 64 * 1024 * 1024
 private const val ANDROID_NAMESPACE = "http://schemas.android.com/apk/res/android"
@@ -81,17 +83,26 @@ private fun Element.androidAttribute(name: String): String? =
 internal suspend fun inspectApkComponents(path: String): List<ApkComponent>? = try {
     decodeManifestXml(path)?.let(::readApkComponents)
 } catch (cancelled: CancellationException) { throw cancelled }
-catch (_: Exception) { null }
+catch (error: Exception) {
+    logger.warn(error) { "解析 APK 组件信息失败: path=$path" }
+    null
+}
 
 internal suspend fun inspectApkManifestExtras(path: String): ApkManifestExtras? = try {
     decodeManifestXml(path)?.let(::readApkManifestExtras)
 } catch (cancelled: CancellationException) { throw cancelled }
-catch (_: Exception) { null }
+catch (error: Exception) {
+    logger.warn(error) { "解析 APK 清单附加信息失败: path=$path" }
+    null
+}
 
 internal suspend fun inspectDecodedManifestXml(path: String): String? = try {
     decodeManifestXml(path, resolveResources = true)?.toString(Charsets.UTF_8)
 } catch (cancelled: CancellationException) { throw cancelled }
-catch (_: Exception) { null }
+catch (error: Exception) {
+    logger.warn(error) { "解码 AndroidManifest.xml 失败: path=$path" }
+    null
+}
 
 /** Parse the decoded XML tree, keeping explicit declarations distinct from Android defaults. */
 internal fun readApkComponents(xml: ByteArray): List<ApkComponent> {

@@ -2,6 +2,7 @@ package org.tool.kit.feature.apk
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
@@ -46,6 +47,8 @@ import org.tool.kit.shared.generated.resources.signing_profile_load_failed
 import org.tool.kit.utils.formatFileSize
 import org.tool.kit.utils.isImage
 import org.tool.kit.utils.isKey
+
+private val logger = KotlinLogging.logger("ApkTool")
 
 /** 管理 APK 构建表单和可选签名，路径校验与构建任务分别维护生命周期。 */
 class ApkToolViewModel(
@@ -200,7 +203,9 @@ class ApkToolViewModel(
         operation()
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        // Never log credentials or exception details from profile store.
+        logger.warn { "签名配置操作失败 (${error.javaClass.simpleName})" }
         null
     }
 
@@ -294,6 +299,9 @@ class ApkToolViewModel(
                 if (id != operationId) return@launch
                 val message = when (result) {
                     is BuildApkOutcome.Success -> {
+                        logger.info {
+                            "APK 构建流程完成: outputPath=${result.outputPath}, sizeBytes=${result.sizeBytes}, signed=${result.signing != null}, signingOutcome=${result.signing?.let { it::class.simpleName } ?: "none"}"
+                        }
                         val signedCredentials = request.signing?.credentials?.takeIf {
                             settings.saveSigningProfiles &&
                                 result.signing is SignApkOutcome.Success &&
@@ -319,16 +327,20 @@ class ApkToolViewModel(
                         )
                     }
 
-                    is BuildApkOutcome.Failure -> SnackbarMessage(
-                        result.message?.let(UiMessage::Text)
-                            ?: UiMessage.Resource(Res.string.build_failure)
-                    )
+                    is BuildApkOutcome.Failure -> {
+                        logger.warn { "APK 构建流程失败: packageName=${request.packageName}, reason=${result.message ?: "unknown"}" }
+                        SnackbarMessage(
+                            result.message?.let(UiMessage::Text)
+                                ?: UiMessage.Resource(Res.string.build_failure)
+                        )
+                    }
                 }
                 currentCoroutineContext().ensureActive()
                 if (id == operationId) effects.send("apk-tool", message, id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                logger.error(error) { "APK 构建任务异常: packageName=${request.packageName}" }
                 currentCoroutineContext().ensureActive()
                 if (id == operationId) effects.send(
                     "apk-tool", SnackbarMessage(

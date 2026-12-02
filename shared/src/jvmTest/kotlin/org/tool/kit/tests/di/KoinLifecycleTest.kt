@@ -15,11 +15,13 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.russhwolf.settings.ExperimentalSettingsApi
 import com.russhwolf.settings.MapSettings
 import com.russhwolf.settings.coroutines.toFlowSettings
+import io.ktor.client.HttpClient
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.test.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.test.*
 import org.junit.Test
 import org.koin.compose.KoinIsolatedContext
@@ -142,5 +144,28 @@ class KoinLifecycleTest {
         List(8) { thread { session.shutdown() } }.forEach { it.join() }
         session.shutdown()
         assertEquals(1, closes.get())
+    }
+
+    @Test fun sharedHttpClientIsSingletonPerContainerAndClosesWithKoin() {
+        val first = koinApplication {
+            modules(desktopModules(settingsFactory = { MapSettings().toFlowSettings(Dispatchers.Unconfined) }))
+        }
+        val second = koinApplication {
+            modules(desktopModules(settingsFactory = { MapSettings().toFlowSettings(Dispatchers.Unconfined) }))
+        }
+        try {
+            val clientA = first.koin.get<HttpClient>()
+            val clientB = first.koin.get<HttpClient>()
+            val clientOther = second.koin.get<HttpClient>()
+            assertSame(clientA, clientB)
+            assertNotSame(clientA, clientOther)
+            assertTrue(clientA.isActive)
+            first.close()
+            assertFalse(clientA.isActive)
+            assertTrue(clientOther.isActive)
+        } finally {
+            first.close()
+            second.close()
+        }
     }
 }

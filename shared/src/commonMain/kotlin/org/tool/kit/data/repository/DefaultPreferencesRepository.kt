@@ -1,11 +1,14 @@
 package org.tool.kit.data.repository
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import org.tool.kit.core.coroutine.AppDispatchers
 import org.tool.kit.data.source.PreferencesStorage
 import org.tool.kit.domain.preferences.*
+
+private val logger = KotlinLogging.logger("Preferences")
 
 /**
  * 应用会话内唯一的设置写入者。主线程接收修改并立即发布状态，后台队列按顺序持久化。
@@ -22,7 +25,16 @@ class DefaultPreferencesRepository(private val source: PreferencesStorage, dispa
 
     init {
         scope.launch {
-            var stored = try { source.read() } catch (failure: Exception) {
+            var stored = try {
+                source.read().also {
+                    logger.debug {
+                        "偏好设置读取完成: theme=${it.themeConfig}, startCheckUpdate=${it.isStartCheckUpdate}, saveSigningProfiles=${it.saveSigningProfiles}"
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                logger.error(failure) { "偏好设置读取失败" }
                 ready.completeExceptionally(failure)
                 return@launch
             }
@@ -31,8 +43,11 @@ class DefaultPreferencesRepository(private val source: PreferencesStorage, dispa
             // 读取期间的用户修改优先于磁盘旧值，按接收顺序重放。
             beforeReady.forEach { loaded = loaded.changed(it) }
             beforeReady.clear()
-            _state.value = loaded.copy(ready = true, revision = accepted.revision,
-                outputPathVersion = accepted.outputPathVersion)
+            _state.value = loaded.copy(
+                ready = true,
+                revision = accepted.revision,
+                outputPathVersion = accepted.outputPathVersion,
+            )
             ready.complete(Unit)
             val pending = ArrayDeque<Write>()
             for (write in writes) {
@@ -45,9 +60,11 @@ class DefaultPreferencesRepository(private val source: PreferencesStorage, dispa
                         source.write(next.change, stored)
                         pending.removeFirst()
                         _state.value = _state.value.copy(persistedRevision = next.revision, writeFailure = null)
+                        logger.debug { "偏好设置写入成功: change=${next.change::class.simpleName}, revision=${next.revision}" }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
+                        logger.error(failure) { "偏好设置写入失败: change=${next.change::class.simpleName}, revision=${next.revision}" }
                         _state.value = _state.value.copy(writeFailure = failure::class.simpleName)
                         // Keep the failed field ahead of later writes; acknowledgements stay contiguous.
                         break
@@ -64,9 +81,11 @@ class DefaultPreferencesRepository(private val source: PreferencesStorage, dispa
     override fun change(change: PreferenceChange): PreferencesSnapshot {
         check(scope.isActive) { "Preferences session closed" }
         val old = _state.value
-        val next = old.changed(change).copy(revision = old.revision + 1,
+        val next = old.changed(change).copy(
+            revision = old.revision + 1,
             // 输出路径使用独立版本，供页面识别外部默认路径变化，避免覆盖自己的编辑草稿。
-            outputPathVersion = old.outputPathVersion + if (change is PreferenceChange.OutputPath && change.value != old.userData.defaultOutputPath) 1 else 0)
+            outputPathVersion = old.outputPathVersion + if (change is PreferenceChange.OutputPath && change.value != old.userData.defaultOutputPath) 1 else 0,
+        )
         // Unlimited here preserves every keystroke/save event without blocking the UI.
         if (!old.ready) beforeReady += change
         _state.value = next

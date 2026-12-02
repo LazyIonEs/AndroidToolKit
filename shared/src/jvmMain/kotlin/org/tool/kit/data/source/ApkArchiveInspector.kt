@@ -2,6 +2,7 @@ package org.tool.kit.data.source
 
 import com.android.ide.common.pagealign.readElfAlignmentProblems
 import com.android.zipflinger.ZipRepo
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -20,6 +21,8 @@ import java.io.InputStream
 import java.io.SequenceInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+
+private val logger = KotlinLogging.logger("ApkArchiveInspector")
 
 /** Uses the same ZIP reader and ELF checks as APK Analyzer, without extracting files to disk. */
 internal suspend fun inspectApkArchive(path: String): ApkArchiveInformation? = try {
@@ -43,7 +46,10 @@ internal suspend fun inspectApkArchive(path: String): ApkArchiveInformation? = t
             if (abi != null) {
                 val elf = try { zip.getInputStream(entry.name).use { inspectElfAlignment(it, entry.uncompressedSize) } }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { ApkAlignment.Unknown }
+                catch (error: Exception) {
+                    logger.debug(error) { "ELF 对齐检查失败，回退为 Unknown: path=$path, entry=${entry.name}" }
+                    ApkAlignment.Unknown
+                }
                 val zipAlignment = when {
                     entry.isCompressed -> ApkAlignment.NotApplicable
                     entry.payloadLocation.first % 16384 == 0L -> ApkAlignment.Aligned
@@ -57,7 +63,10 @@ internal suspend fun inspectApkArchive(path: String): ApkArchiveInformation? = t
             (file.length() - files.sumOf { it.compressedSize }).coerceAtLeast(0))
     }
 } catch (cancelled: CancellationException) { throw cancelled }
-catch (_: Exception) { null }
+catch (error: Exception) {
+    logger.warn(error) { "解析 APK 归档信息失败: path=$path" }
+    null
+}
 
 /** Validate boundaries before calling the official verifier, which otherwise accepts partial headers. */
 internal suspend fun inspectElfAlignment(input: InputStream, size: Long = Long.MAX_VALUE): ApkAlignment {

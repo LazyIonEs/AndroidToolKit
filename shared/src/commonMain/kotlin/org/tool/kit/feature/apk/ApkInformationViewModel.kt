@@ -3,6 +3,7 @@ package org.tool.kit.feature.apk
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -35,6 +36,8 @@ import org.tool.kit.shared.generated.resources.exec_command_error
 import org.tool.kit.shared.generated.resources.lib_rules_up_to_date
 import org.tool.kit.shared.generated.resources.lib_rules_update_failed
 import org.tool.kit.shared.generated.resources.lib_rules_update_success
+
+private val logger = KotlinLogging.logger("ApkInformation")
 
 /** 管理 APK 信息读取、规则详情按需加载与复制；更换文件后仅接受最新一次读取结果。 */
 class ApkInformationViewModel(
@@ -86,6 +89,8 @@ class ApkInformationViewModel(
         when (intent) {
             is ApkInformationIntent.ReadApk -> {
                 val id = ++operationId
+                val startNanos = System.nanoTime()
+                logger.info { "开始解析 APK 信息: path=${intent.path}" }
                 detailJobs.values.forEach { it.cancel() }
                 detailJobs.clear()
                 manifestJob?.cancel()
@@ -119,7 +124,8 @@ class ApkInformationViewModel(
                                         ruleIcons.decode(iconId)
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
-                                    } catch (_: Exception) {
+                                    } catch (error: Exception) {
+                                        logger.warn(error) { "解码规则图标失败: iconId=$iconId" }
                                         null
                                     }
                                     if (bitmap != null) put(iconId, bitmap)
@@ -133,7 +139,8 @@ class ApkInformationViewModel(
                                 libRules.metadata()
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
-                            } catch (_: Exception) {
+                            } catch (error: Exception) {
+                                logger.warn(error) { "读取规则库元数据失败" }
                                 null
                             }
                         }
@@ -169,7 +176,11 @@ class ApkInformationViewModel(
                         Result.failure(error)
                     }
                 }) { outcome ->
+                    val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000
                     outcome.fold(onSuccess = { loaded ->
+                        logger.info {
+                            "APK 信息解析完成: path=${intent.path}, packageName=${loaded.result.packageName}, versionName=${loaded.result.versionName}, versionCode=${loaded.result.versionCode}, size=${loaded.result.size}, elapsedMs=$elapsedMs"
+                        }
                         _uiState.update {
                             it.copy(
                                 phase = ApkInformationPhase.Result,
@@ -181,6 +192,7 @@ class ApkInformationViewModel(
                             )
                         }
                     }, onFailure = { error ->
+                        logger.error(error) { "APK 信息解析失败: path=${intent.path}, elapsedMs=$elapsedMs" }
                         _uiState.update {
                             if (it.result != null) {
                                 it.copy(phase = ApkInformationPhase.Result)
@@ -222,8 +234,7 @@ class ApkInformationViewModel(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        io.github.oshai.kotlinlogging.KotlinLogging.logger("ApkInformation")
-                            .error(error) { "Clipboard write failed" }
+                        logger.error(error) { "Clipboard write failed" }
                     }
                 }
             }
@@ -261,8 +272,7 @@ class ApkInformationViewModel(
                 try {
                     handler.browse(normalized)
                 } catch (error: Exception) {
-                    io.github.oshai.kotlinlogging.KotlinLogging.logger("ApkInformation")
-                        .warn(error) { "Failed to open URL: $normalized" }
+                    logger.warn(error) { "Failed to open URL: $normalized" }
                 }
             }
 
@@ -315,7 +325,8 @@ class ApkInformationViewModel(
                         read.readManifestXml(targetFile)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
+                        logger.warn(error) { "加载 AndroidManifest.xml 预览失败: path=$targetFile" }
                         null
                     }
                     if (_uiState.value.inputFile != targetFile) return@launch
@@ -345,7 +356,8 @@ class ApkInformationViewModel(
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
+                        logger.warn(error) { "加载归档条目预览失败: path=$targetFile, entryPath=${intent.entryPath}" }
                         ArchiveEntryPreviewState.Unavailable(intent.entryPath, intent.kind)
                     }
                     if (_uiState.value.inputFile != targetFile) return@launch
