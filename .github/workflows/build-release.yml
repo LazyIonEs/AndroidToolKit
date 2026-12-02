@@ -72,9 +72,8 @@ jobs:
       - name: Package Release Distribution (Linux)
         if: runner.os == 'Linux'
         run: |
-          if ! command -v xvfb-run >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y xvfb
-          fi
+          sudo apt-get update
+          sudo apt-get install -y xvfb libegl1 libgl1 libfontconfig1 fakeroot rpm
           xvfb-run -a ./gradlew packageReleaseDistributionForCurrentOS
 
       - name: Package Release Distribution
