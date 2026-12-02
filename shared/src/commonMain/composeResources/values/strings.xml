@@ -333,7 +333,7 @@
     <string name="cleaner_save">Save</string>
     <string name="cleaner_save_run">Save and try scan</string>
     <string name="cleaner_restore">Restore defaults</string>
-    <string name="cleaner_restore_message">Replace this draft with the default build folder rule. Saved settings change only when you save.</string>
+    <string name="cleaner_restore_message">Replace this draft with the default build folder rule and clear the whitelist. Saved settings change only when you save.</string>
     <string name="cleaner_switch_target">Change target</string>
     <string name="cleaner_switch_message">Switching to folders removes all file size conditions. Continue?</string>
     <string name="cleaner_continue">Continue</string>
@@ -404,6 +404,17 @@
     <string name="cleaner_depth_level">Levels</string>
     <string name="cleaner_hidden_help">Check hidden files and folders against the rules.</string>
     <string name="cleaner_scan_fixed_behavior">Fixed scan behavior</string>
+    <string name="cleaner_whitelist">Whitelist</string>
+    <string name="cleaner_whitelist_empty_summary">No whitelisted paths · Added files and folders are never deleted</string>
+    <string name="cleaner_whitelist_summary">%1$d protected (%2$d files · %3$d folders)</string>
+    <string name="cleaner_whitelist_help">Whitelisted files, folders, and all contents inside them are excluded from scanning and deletion.</string>
+    <string name="cleaner_whitelist_add_folder">Add folder</string>
+    <string name="cleaner_whitelist_add_file">Add file</string>
+    <string name="cleaner_whitelist_clear">Clear all</string>
+    <string name="cleaner_whitelist_empty">No whitelisted files or folders yet.</string>
+    <string name="cleaner_whitelist_remove">Remove from whitelist</string>
+    <string name="cleaner_invalid_whitelist">Whitelist entries must be valid absolute paths.</string>
+    <string name="cleaner_enabled_rule_and_whitelist_count">%1$d rules enabled · %2$d whitelisted</string>
 
     <!-- APK information: page-local labels, independent of other tools. -->
     <string name="apk_info_title">APK information</string>
@@ -651,4 +662,19 @@
     <string name="apk_info_file_preview_loading">Loading resource preview…</string>
     <string name="apk_info_file_preview_unavailable">Unable to preview this resource</string>
     <string name="apk_info_image_dimensions">%1$d × %2$d px</string>
+    <string name="drop_apk_read_title">Release to analyze APK</string>
+    <string name="drop_apk_replace_title">Release to replace current APK</string>
+    <string name="drop_apk_subtitle">Inspects app details, permissions, components, and libraries</string>
+    <string name="drop_signature_verify_title">Release to verify signature</string>
+    <string name="drop_signature_replace_title">Release to verify new file</string>
+    <string name="drop_signature_subtitle">Supports APK packages and keystore certificates</string>
+    <string name="drop_signing_title">Release to fill signing form</string>
+    <string name="drop_signing_subtitle">Drop an APK and keystore together to fill matching fields</string>
+    <string name="drop_apk_tool_title">Release to fill generator form</string>
+    <string name="drop_apk_tool_subtitle">Supports app icon images and signing keystores</string>
+    <string name="drop_icon_import_title">Release to import source icon</string>
+    <string name="drop_icon_replace_title">Release to replace source icon</string>
+    <string name="drop_icon_subtitle">Generates all Android launcher icon densities automatically</string>
+    <string name="drop_field_auto_fill">Drop to fill</string>
+    <string name="drop_apk_tool_sign_hint">Drop keystore to fill</string>
 </resources>

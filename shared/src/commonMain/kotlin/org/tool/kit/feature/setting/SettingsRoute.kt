@@ -36,9 +36,10 @@ fun SettingsRoute(updateViewModel: UpdateViewModel, actions: DesktopActionHandle
     LaunchedEffect(viewModel) { viewModel.onIntent(SettingsIntent.Refresh) }
     val picker = rememberDirectoryPickerRequest { viewModel.onIntent(SettingsIntent.OutputPath(it)) }
     SettingsScreen(state, update.checking, viewModel::onIntent,
-        onCheckUpdate = { updateViewModel.onIntent(UpdateIntent.Check()) }, onPickOutput = picker,
+        onCheckUpdate = { updateViewModel.onIntent(UpdateIntent.Check()) }, onPickOutput = picker::launch,
         onBrowse = actions::browse, onOpenLog = { scope.launch { actions.openDirectory(state.logFilePath) } },
-        librariesWindow = { AboutLibrariesWindow(it) })
+        librariesWindow = { AboutLibrariesWindow(it) },
+        pickingOutput = picker.loading)
 }
 
 /** 创建独立许可证窗口，通过挂起加载器读取随应用打包的依赖元数据。 */

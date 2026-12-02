@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.tool.kit.domain.apk.ApkNativeLibrary
+import org.tool.kit.feature.ui.AnimatedFadeContent
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.apk_info_alignment_help
 import org.tool.kit.shared.generated.resources.apk_info_alignment_title
@@ -247,12 +248,18 @@ internal fun ApkLibraryPage(
                         ) {
                             Icon(Icons.AutoMirrored.Outlined.Sort, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(
-                                stringResource(
-                                    if (sort == ApkLibrarySort.Size) Res.string.apk_info_sort_by_size
-                                    else Res.string.apk_info_sort_by_name
+                            AnimatedFadeContent(
+                                targetState = sort,
+                                contentAlignment = Alignment.Center,
+                                label = "apk-library-sort-label",
+                            ) { currentSort ->
+                                Text(
+                                    stringResource(
+                                        if (currentSort == ApkLibrarySort.Size) Res.string.apk_info_sort_by_size
+                                        else Res.string.apk_info_sort_by_name
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }

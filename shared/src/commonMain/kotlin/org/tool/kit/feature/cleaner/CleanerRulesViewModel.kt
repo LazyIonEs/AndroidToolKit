@@ -10,6 +10,10 @@ import kotlinx.coroutines.launch
 import org.tool.kit.domain.cleaner.CleanerCondition
 import org.tool.kit.domain.cleaner.CleanerRuleConfig
 import org.tool.kit.domain.cleaner.CleanerRuleGroup
+import org.tool.kit.domain.cleaner.CleanerTarget
+import org.tool.kit.domain.cleaner.CleanerWhitelistItem
+import org.tool.kit.domain.cleaner.isAbsoluteWhitelistPath
+import org.tool.kit.domain.cleaner.normalizeWhitelistPath
 import org.tool.kit.domain.cleaner.validateCleanerRules
 import org.tool.kit.domain.repository.CleanerRulesRepository
 import kotlin.uuid.Uuid
@@ -48,9 +52,12 @@ class CleanerRulesViewModel(private val repository: CleanerRulesRepository) : Vi
         viewModelScope.launch {
             val snapshot = repository.awaitReady()
             mutableState.value = CleanerRulesUiState(
-                draft = snapshot.config.copy(rules = snapshot.config.rules.map {
-                    it.copy(conditions = it.conditions.toList())
-                }),
+                draft = snapshot.config.copy(
+                    rules = snapshot.config.rules.map {
+                        it.copy(conditions = it.conditions.toList())
+                    },
+                    whitelist = snapshot.config.whitelist.toList(),
+                ),
                 depthText = snapshot.config.maxDepth.toString(),
                 loading = false,
                 unsupported = snapshot.unsupportedVersion
@@ -152,6 +159,32 @@ class CleanerRulesViewModel(private val repository: CleanerRulesRepository) : Vi
 
     fun changeDepth(value: String) {
         if (!uiState.value.saving) mutableState.update { it.copy(depthText = value) }
+    }
+
+    fun addWhitelistItem(path: String, target: CleanerTarget) = addWhitelistItems(listOf(path), target)
+
+    fun addWhitelistItems(paths: List<String>, target: CleanerTarget) {
+        val normalized = paths.mapNotNull { raw ->
+            val path = normalizeWhitelistPath(raw)
+            path.takeIf { isAbsoluteWhitelistPath(it) }
+        }.distinct()
+        if (normalized.isEmpty()) return
+        edit { config ->
+            val existing = config.whitelist.map { normalizeWhitelistPath(it.path) }.toSet()
+            val added = normalized.filterNot { it in existing }.map { CleanerWhitelistItem(it, target) }
+            if (added.isEmpty()) config else config.copy(whitelist = config.whitelist + added)
+        }
+    }
+
+    fun removeWhitelistItem(path: String) {
+        val normalized = normalizeWhitelistPath(path)
+        edit { config ->
+            config.copy(whitelist = config.whitelist.filterNot { normalizeWhitelistPath(it.path) == normalized })
+        }
+    }
+
+    fun clearWhitelist() = edit { config ->
+        if (config.whitelist.isEmpty()) config else config.copy(whitelist = emptyList())
     }
 
     fun restoreDefault() {

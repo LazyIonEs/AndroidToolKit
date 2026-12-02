@@ -76,7 +76,7 @@ class PreferencesRepositoryTest {
             repository, AllPathsExist, EmptyKeys, sink, org.tool.kit.feature.signature.SigningPresets(emptyList(), "All", "Huawei"),
             org.tool.kit.tests.support.TestSigningProfiles())
         val icons = org.tool.kit.feature.iconfactory.IconFactoryViewModel(unusedGenerateIcons(), repository, AllPathsExist, sink)
-        val apkTool = org.tool.kit.feature.apk.ApkToolViewModel(unusedBuildApk(), repository, AllPathsExist, EmptyKeys, sink, "Huawei")
+        val apkTool = org.tool.kit.feature.apk.ApkToolViewModel(unusedBuildApk(), repository, AllPathsExist, EmptyKeys, sink, "Huawei", org.tool.kit.tests.support.TestSigningProfiles())
         val keys = KeyStoreGenerationViewModel(GenerateKeyStoreUseCase(EmptyKeys), repository, AllPathsExist, sink)
         val store = ViewModelStore().also { it.put("settings", vm); it.put("junk", junk); it.put("keys", keys); it.put("signing", signing); it.put("apk-tool", apkTool); it.put("icons", icons) }
         fun paths() = listOf(signing.uiState.value.form.outputPath, keys.uiState.value.form.keyStorePath,
@@ -114,7 +114,7 @@ class PreferencesRepositoryTest {
             assertEquals(repository.state.value.revision, repository.state.value.persistedRevision)
             assertEquals(repository.state.value.userData, actual.read().userData)
             assertEquals("suffix 29", vm.uiState.value.preferences.userData.defaultSignerSuffix)
-            val later = org.tool.kit.feature.apk.ApkToolViewModel(unusedBuildApk(), repository, AllPathsExist, EmptyKeys, sink, "Huawei")
+            val later = org.tool.kit.feature.apk.ApkToolViewModel(unusedBuildApk(), repository, AllPathsExist, EmptyKeys, sink, "Huawei", org.tool.kit.tests.support.TestSigningProfiles())
             val laterJunk = junkViewModel(repository, AllPathsExist, sink)
             store.put("laterJunk", laterJunk)
             val laterIcons = org.tool.kit.feature.iconfactory.IconFactoryViewModel(unusedGenerateIcons(), repository, AllPathsExist, sink)

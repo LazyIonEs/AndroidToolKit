@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
@@ -41,14 +42,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
+import org.tool.kit.feature.signature.SigningKeyPath
+import org.tool.kit.feature.ui.ActionLoadingContent
+import org.tool.kit.feature.ui.AnimatedSectionVisibility
 import org.tool.kit.feature.ui.FileInput
 import org.tool.kit.feature.ui.FolderInput
+import org.tool.kit.feature.ui.FormDropBanner
+import org.tool.kit.feature.ui.FormDropTargetField
 import org.tool.kit.feature.ui.PasswordInput
 import org.tool.kit.feature.ui.StringInput
-import org.tool.kit.feature.ui.UploadAnimate
+import org.tool.kit.feature.ui.formDropCardHighlight
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.apk_output_path
 import org.tool.kit.shared.generated.resources.apk_tool_sign_tips
@@ -59,10 +66,13 @@ import org.tool.kit.shared.generated.resources.apktool_package_name
 import org.tool.kit.shared.generated.resources.apktool_target_sdk_version
 import org.tool.kit.shared.generated.resources.apktool_version_code
 import org.tool.kit.shared.generated.resources.apktool_version_name
+import org.tool.kit.shared.generated.resources.drop_apk_tool_sign_hint
+import org.tool.kit.shared.generated.resources.drop_apk_tool_subtitle
+import org.tool.kit.shared.generated.resources.drop_apk_tool_title
+import org.tool.kit.shared.generated.resources.drop_field_auto_fill
 import org.tool.kit.shared.generated.resources.icon_file
 import org.tool.kit.shared.generated.resources.key_alias
 import org.tool.kit.shared.generated.resources.key_password
-import org.tool.kit.shared.generated.resources.key_store_file
 import org.tool.kit.shared.generated.resources.key_store_password
 import org.tool.kit.shared.generated.resources.signing_the_apk_after_it_is_generated
 import org.tool.kit.shared.generated.resources.start_generating
@@ -72,13 +82,21 @@ import org.tool.kit.shared.generated.resources.start_generating
 fun ApkToolScreen(
     state: ApkToolUiState, onIntent: (ApkToolIntent) -> Unit,
     pickOutput: () -> Unit, pickIcon: () -> Unit, pickKey: () -> Unit,
-    dragging: Boolean, target: androidx.compose.ui.draganddrop.DragAndDropTarget
+    dragging: Boolean, target: androidx.compose.ui.draganddrop.DragAndDropTarget,
+    pickingOutput: Boolean = false, pickingIcon: Boolean = false, pickingKey: Boolean = false,
 ) {
-    Card(
-        modifier = Modifier.fillMaxSize().dragAndDropTarget(
-            shouldStartDragAndDrop = { true }, target = target
-        ).padding(top = 20.dp, bottom = 20.dp, end = 14.dp)
+    val showDrop = dragging && !state.busy
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .dragAndDropTarget(shouldStartDragAndDrop = { !state.busy }, target = target),
     ) {
+        Card(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 20.dp, bottom = 20.dp, end = 14.dp)
+                .formDropCardHighlight(showDrop, CardDefaults.shape)
+        ) {
         val outputPathError = state.validation.outputError
         val iconFileError = state.validation.iconError
         LazyColumn(
@@ -90,22 +108,31 @@ fun ApkToolScreen(
                     value = state.form.outputPath,
                     label = stringResource(Res.string.apk_output_path),
                     isError = outputPathError, onPickerRequest = pickOutput,
+                    picking = pickingOutput,
                     onValueChange = { path ->
                         onIntent(ApkToolIntent.OutputPathChanged(path))
                     })
             }
             item {
                 Spacer(Modifier.size(4.dp))
-                Box(Modifier.fillMaxSize().padding(start = 24.dp, end = 16.dp)) {
-                    FileInput(
-                        value = state.form.icon,
-                        label = stringResource(Res.string.icon_file),
-                        isError = iconFileError,
-                        modifier = Modifier.padding(end = 8.dp, bottom = 3.dp),
-                        trailingIcon = null,
-                        onPickerRequest = pickIcon
-                    ) { path ->
-                        onIntent(ApkToolIntent.IconPathChanged(path))
+                FormDropTargetField(
+                    active = showDrop,
+                    hint = stringResource(Res.string.drop_field_auto_fill),
+                    formats = listOf("PNG", "JPG", "WEBP"),
+                    targetTestTag = "apk-tool-drop-target-icon",
+                ) {
+                    Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp)) {
+                        FileInput(
+                            value = state.form.icon,
+                            label = stringResource(Res.string.icon_file),
+                            isError = iconFileError,
+                            modifier = Modifier.padding(end = 8.dp, bottom = 3.dp),
+                            trailingIcon = null,
+                            onPickerRequest = pickIcon,
+                            picking = pickingIcon,
+                        ) { path ->
+                            onIntent(ApkToolIntent.IconPathChanged(path))
+                        }
                     }
                 }
             }
@@ -138,16 +165,26 @@ fun ApkToolScreen(
                     })
             }
             item {
-                Sign(state, onIntent, pickKey)
+                Sign(state, onIntent, pickKey, pickingKey, dragging = showDrop)
             }
             item {
                 Spacer(Modifier.size(4.dp))
-                Generate { onIntent(ApkToolIntent.Submit) }
+                Generate(busy = state.busy) { onIntent(ApkToolIntent.Submit) }
                 Spacer(Modifier.size(16.dp))
             }
         }
+        }
+        FormDropBanner(
+            visible = showDrop,
+            title = stringResource(Res.string.drop_apk_tool_title),
+            subtitle = stringResource(Res.string.drop_apk_tool_subtitle),
+            formats = listOf("PNG / JPG / WEBP", ".jks", ".keystore"),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 28.dp, start = 24.dp, end = 38.dp),
+            bannerTestTag = "apk-tool-drop-overlay",
+        )
     }
-    UploadAnimate(dragging)
 }
 
 @Composable
@@ -233,7 +270,13 @@ private fun VersionInput(form: ApkToolForm, onIntent: (ApkToolIntent) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Sign(state: ApkToolUiState, onIntent: (ApkToolIntent) -> Unit, pickKey: () -> Unit) {
+private fun Sign(
+    state: ApkToolUiState,
+    onIntent: (ApkToolIntent) -> Unit,
+    pickKey: () -> Unit,
+    pickingKey: Boolean = false,
+    dragging: Boolean = false,
+) {
     val enableSign = state.form.enableSign
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -241,7 +284,7 @@ private fun Sign(state: ApkToolUiState, onIntent: (ApkToolIntent) -> Unit, pickK
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = stringResource(Res.string.signing_the_apk_after_it_is_generated),
@@ -267,13 +310,24 @@ private fun Sign(state: ApkToolUiState, onIntent: (ApkToolIntent) -> Unit, pickK
                     color = MaterialTheme.colorScheme.outline,
                     style = MaterialTheme.typography.labelSmall,
                 )
+                AnimatedSectionVisibility(
+                    visible = dragging && !enableSign,
+                    label = "apk-tool-sign-drop-hint",
+                ) {
+                    Text(
+                        text = stringResource(Res.string.drop_apk_tool_sign_hint),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(top = 2.dp).testTag("apk-tool-sign-drop-hint"),
+                    )
+                }
             }
             Switch(checked = enableSign, onCheckedChange = {
                 onIntent(ApkToolIntent.EnableSignChanged(it))
             })
         }
-        AnimatedVisibility(enableSign) {
-            Signature(state, onIntent, pickKey)
+        AnimatedSectionVisibility(enableSign, label = "apk-tool-sign-fields") {
+            Signature(state, onIntent, pickKey, pickingKey, dragging = dragging)
         }
     }
 }
@@ -282,22 +336,31 @@ private fun Sign(state: ApkToolUiState, onIntent: (ApkToolIntent) -> Unit, pickK
 private fun Signature(
     state: ApkToolUiState,
     onIntent: (ApkToolIntent) -> Unit,
-    pickKey: () -> Unit
+    pickKey: () -> Unit,
+    pickingKey: Boolean = false,
+    dragging: Boolean = false,
 ) {
     val signatureError = state.validation.keyError
     val signaturePasswordError = state.storePasswordError
     val signatureAlisaPasswordError = state.aliasPasswordError
     Column(modifier = Modifier.fillMaxWidth()) {
         Spacer(Modifier.size(6.dp))
-        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            FileInput(
-                value = state.form.credentials.path,
-                label = stringResource(Res.string.key_store_file),
+        FormDropTargetField(
+            active = dragging,
+            hint = stringResource(Res.string.drop_field_auto_fill),
+            formats = listOf(".jks", ".keystore"),
+            targetTestTag = "apk-tool-drop-target-key",
+        ) {
+            SigningKeyPath(
+                path = state.form.credentials.path,
+                profiles = state.savedSigningProfiles,
                 isError = signatureError,
-                onPickerRequest = pickKey
-            ) { keyStorePath ->
-                onIntent(ApkToolIntent.KeyPathChanged(keyStorePath))
-            }
+                pickKey = pickKey,
+                pickingKey = pickingKey,
+                onPathChanged = { onIntent(ApkToolIntent.KeyPathChanged(it)) },
+                onProfileSelected = { onIntent(ApkToolIntent.SigningProfileSelected(it)) },
+                pickerLoadingTestTag = "apk-tool-key-picker-loading",
+            )
         }
         Spacer(Modifier.size(6.dp))
         PasswordInput(
@@ -375,12 +438,19 @@ private fun SignatureAlisa(form: ApkToolForm, onIntent: (ApkToolIntent) -> Unit)
 }
 
 @Composable
-private fun Generate(onSubmit: () -> Unit) {
-    Button(onClick = onSubmit) {
-        Text(
-            text = stringResource(Res.string.start_generating),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(horizontal = 48.dp)
-        )
+private fun Generate(busy: Boolean = false, onSubmit: () -> Unit) {
+    ActionLoadingContent(
+        loading = busy,
+        containerColor = MaterialTheme.colorScheme.primary,
+        indicatorColor = MaterialTheme.colorScheme.onPrimary,
+        loadingTestTag = "apk-tool-generate-loading",
+    ) {
+        Button(onClick = onSubmit) {
+            Text(
+                text = stringResource(Res.string.start_generating),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 48.dp)
+            )
+        }
     }
 }

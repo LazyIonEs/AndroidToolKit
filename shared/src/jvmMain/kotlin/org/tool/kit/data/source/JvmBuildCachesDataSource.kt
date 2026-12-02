@@ -18,8 +18,14 @@ class JvmBuildCachesDataSource(private val io: CoroutineDispatcher) : BuildCache
         val root = Paths.get(request.root).toAbsolutePath().normalize()
         require(!Files.isSymbolicLink(root) && Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS))
         val realRoot = root.toRealPath()
-        val snapshot = request.copy(root = realRoot.toString(), rules = request.rules.map { it.copy(conditions = it.conditions.toList()) })
+        val snapshot = request.copy(
+            root = realRoot.toString(),
+            rules = request.rules.map { it.copy(conditions = it.conditions.toList()) },
+            whitelist = request.whitelist.toList(),
+        )
         require(snapshot.maxDepth in 1..50 && snapshot.rules.isNotEmpty() && snapshot.rules.all { validateRule(it).isEmpty() })
+        val whitelistMatcher = buildWhitelistMatcher(snapshot.whitelist)
+        if (whitelistMatcher.isProtected(realRoot)) return@flow
         // A suspendable traversal keeps backpressure and cancellation at every directory entry.
         suspend fun visit(directory: Path, depth: Int) {
             context.ensureActive()
@@ -32,9 +38,15 @@ class JvmBuildCachesDataSource(private val io: CoroutineDispatcher) : BuildCache
                             if (attrs.isSymbolicLink || (!attrs.isDirectory && !attrs.isRegularFile)) continue
                             if (!snapshot.includeHidden && Files.isHidden(path)) continue
                             if (!safePath(realRoot, path)) { onIssue(path.toString()); continue }
+                            if (whitelistMatcher.isProtected(path)) continue
                             val relative = normalizeRelativePath(realRoot.relativize(path).toString())
                             val target = if (attrs.isDirectory) CleanerTarget.DIRECTORY else CleanerTarget.FILE
-                            val matched = matchingCleanerRules(snapshot.rules, target, path.fileName.toString(), relative, if (attrs.isRegularFile) attrs.size() else null)
+                            val containsProtected = attrs.isDirectory && whitelistMatcher.containsProtected(path)
+                            val matched = if (containsProtected) {
+                                emptyList()
+                            } else {
+                                matchingCleanerRules(snapshot.rules, target, path.fileName.toString(), relative, if (attrs.isRegularFile) attrs.size() else null)
+                            }
                             if (matched.isNotEmpty()) {
                                 val size = if (attrs.isDirectory) directorySize(path, context, onIssue) else attrs.size()
                                 context.ensureActive()
@@ -97,7 +109,13 @@ class JvmBuildCachesDataSource(private val io: CoroutineDispatcher) : BuildCache
             val root = Paths.get(directory.scanRoot).toAbsolutePath().normalize()
             val attrs = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
             val target = if (attrs.isDirectory) CleanerTarget.DIRECTORY else CleanerTarget.FILE
+            val whitelistMatcher = request?.let { buildWhitelistMatcher(it.whitelist) }
+            val protectedByWhitelist = whitelistMatcher != null && (
+                whitelistMatcher.isProtected(path) ||
+                    (attrs.isDirectory && whitelistMatcher.containsProtected(path))
+                )
             val valid = request != null && request.root == root.toString() && safePath(root, path) &&
+                !protectedByWhitelist &&
                 !attrs.isSymbolicLink && (attrs.isDirectory || attrs.isRegularFile) && attrs.isDirectory == directory.isDirectory &&
                 (directory.fileKey == null || directory.fileKey == attrs.fileKey()?.toString()) &&
                 matchingCleanerRules(request.rules, target, path.fileName.toString(), root.relativize(path).toString(),
@@ -109,17 +127,29 @@ class JvmBuildCachesDataSource(private val io: CoroutineDispatcher) : BuildCache
                     override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                         context.ensureActive()
                         if (!safePath(root, dir)) { safetyFailure = true; throw IOException("Path changed") }
+                        if (whitelistMatcher != null && (whitelistMatcher.isProtected(dir) || whitelistMatcher.containsProtected(dir))) {
+                            safetyFailure = true
+                            throw IOException("Path protected")
+                        }
                         return FileVisitResult.CONTINUE
                     }
                     override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                         context.ensureActive()
                         // Links inside a selected directory may be unlinked, but their target is never visited.
                         if (!safePath(root, file.parent) && file.parent != root) { safetyFailure = true; throw IOException("Path changed") }
+                        if (whitelistMatcher != null && whitelistMatcher.isProtected(file)) {
+                            safetyFailure = true
+                            throw IOException("Path protected")
+                        }
                         Files.delete(file); return FileVisitResult.CONTINUE
                     }
                     override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
                         context.ensureActive(); if (exc != null) throw exc
                         if (!safePath(root, dir)) { safetyFailure = true; throw IOException("Path changed") }
+                        if (whitelistMatcher != null && whitelistMatcher.isProtected(dir)) {
+                            safetyFailure = true
+                            throw IOException("Path protected")
+                        }
                         Files.delete(dir); return FileVisitResult.CONTINUE
                     }
                 })
@@ -131,5 +161,50 @@ class JvmBuildCachesDataSource(private val io: CoroutineDispatcher) : BuildCache
         context.ensureActive()
         DeleteBuildCacheResult(directory, deleted, Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS),
             Files.exists(path, LinkOption.NOFOLLOW_LINKS), safetyFailure)
+    }
+
+    private class WhitelistMatcher(private val protectedPaths: Set<Path>) {
+        fun isProtected(path: Path): Boolean = protectedPaths.any { path.startsWith(it) }
+        fun containsProtected(directory: Path): Boolean = protectedPaths.any { it != directory && it.startsWith(directory) }
+    }
+
+    private fun buildWhitelistMatcher(items: List<CleanerWhitelistItem>): WhitelistMatcher {
+        val resolved = linkedSetOf<Path>()
+        for (item in items) {
+            val normalized = normalizeWhitelistPath(item.path)
+            if (normalized.isEmpty() || !isAbsoluteWhitelistPath(normalized)) continue
+            val parsed = try {
+                Paths.get(normalized).toAbsolutePath().normalize()
+            } catch (_: InvalidPathException) {
+                continue
+            }
+            resolved.add(parsed)
+            resolveRealNoFollow(parsed)?.let { resolved.add(it) }
+            if (Files.exists(parsed)) {
+                try {
+                    resolved.add(parsed.toRealPath())
+                } catch (_: IOException) {
+                } catch (_: SecurityException) {
+                }
+            }
+        }
+        return WhitelistMatcher(resolved)
+    }
+
+    private fun resolveRealNoFollow(path: Path): Path? {
+        var probe: Path? = path
+        while (probe != null && !Files.exists(probe, LinkOption.NOFOLLOW_LINKS)) {
+            probe = probe.parent
+        }
+        if (probe == null) return null
+        return try {
+            val resolvedBase = probe.toRealPath(LinkOption.NOFOLLOW_LINKS)
+            if (probe == path) resolvedBase
+            else resolvedBase.resolve(probe.relativize(path)).normalize()
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
     }
 }

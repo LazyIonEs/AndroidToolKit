@@ -22,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -53,6 +52,8 @@ import org.jetbrains.compose.resources.stringResource
 import org.tool.kit.domain.apk.ApkLibRulesMetadata
 import org.tool.kit.domain.apk.ApkLibrarySource
 import org.tool.kit.domain.apk.ApkRuleAnalysis
+import org.tool.kit.feature.ui.ActionLoadingContent
+import org.tool.kit.feature.ui.AnimatedInlineVisibility
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.apk_info_all
 import org.tool.kit.shared.generated.resources.apk_info_copy
@@ -70,7 +71,6 @@ import org.tool.kit.shared.generated.resources.lib_rules_bundled
 import org.tool.kit.shared.generated.resources.lib_rules_check_update
 import org.tool.kit.shared.generated.resources.lib_rules_summary
 import org.tool.kit.shared.generated.resources.lib_rules_updated
-import org.tool.kit.shared.generated.resources.lib_rules_updating
 
 private enum class SdkSourceFilter(val sources: Set<ApkLibrarySource>) {
     Native(setOf(ApkLibrarySource.Native)),
@@ -250,36 +250,47 @@ internal fun ApkSdkPage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (rulesMetadata != null) {
-                            Text(
-                                "${
-                                    stringResource(
-                                        Res.string.lib_rules_summary,
-                                        rulesMetadata.dataVersion.toInt(),
-                                        rulesMetadata.ruleCount,
-                                    )
-                                } · ${
-                                    stringResource(
-                                        if (rulesMetadata.isBundled) Res.string.lib_rules_bundled
-                                        else Res.string.lib_rules_updated
-                                    )
-                                }",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        var lastMetadata by remember { mutableStateOf(rulesMetadata) }
+                        if (rulesMetadata != null) lastMetadata = rulesMetadata
+                        AnimatedInlineVisibility(
+                            visible = rulesMetadata != null,
+                            label = "apk-rules-summary",
+                        ) {
+                            lastMetadata?.let { meta ->
+                                Text(
+                                    "${
+                                        stringResource(
+                                            Res.string.lib_rules_summary,
+                                            meta.dataVersion.toInt(),
+                                            meta.ruleCount,
+                                        )
+                                    } · ${
+                                        stringResource(
+                                            if (meta.isBundled) Res.string.lib_rules_bundled
+                                            else Res.string.lib_rules_updated
+                                        )
+                                    }",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                        if (rulesMetadata != null || updatingRules) {
-                            TextButton(
-                                onClick = onUpdateRules,
-                                enabled = !updatingRules,
-                                modifier = Modifier.testTag("apk-update-rules"),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        AnimatedInlineVisibility(
+                            visible = rulesMetadata != null || updatingRules,
+                            label = "apk-update-rules-visibility",
+                        ) {
+                            ActionLoadingContent(
+                                loading = updatingRules,
+                                indicatorSize = 36.dp,
+                                indicatorSlotSize = 40.dp,
+                                loadingTestTag = "apk-update-rules-loading",
                             ) {
-                                if (updatingRules) {
-                                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(stringResource(Res.string.lib_rules_updating))
-                                } else {
+                                TextButton(
+                                    onClick = onUpdateRules,
+                                    enabled = !updatingRules,
+                                    modifier = Modifier.testTag("apk-update-rules"),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
                                     Icon(Icons.Outlined.Refresh, null, Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(stringResource(Res.string.lib_rules_check_update))

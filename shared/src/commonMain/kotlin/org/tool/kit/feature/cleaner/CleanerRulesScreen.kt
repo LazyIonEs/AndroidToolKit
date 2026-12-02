@@ -28,6 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import org.tool.kit.domain.cleaner.*
+import org.tool.kit.feature.ui.rememberAnyFilesPickerRequest
+import org.tool.kit.feature.ui.rememberDirectoryPickerRequest
 import org.tool.kit.shared.generated.resources.*
 
 internal val ruleContentEnter =
@@ -53,18 +55,34 @@ internal fun <T> RuleContentSwap(
 }
 
 /** Compact rule summaries, with one rule and one condition editor visible at a time. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CleanerRulesScreen(
     state: CleanerRulesUiState,
     viewModel: CleanerRulesViewModel,
     onCancel: () -> Unit,
     onSave: (Boolean) -> Unit = viewModel::save,
+    onPickWhitelistFolder: (() -> Unit)? = null,
+    onPickWhitelistFiles: (() -> Unit)? = null,
+    pickingWhitelistFolder: Boolean = false,
+    pickingWhitelistFile: Boolean = false,
 ) {
     var restore by remember { mutableStateOf(false) }
     var pageMenu by remember { mutableStateOf(false) }
     var switchTarget by remember { mutableStateOf<String?>(null) }
     var expandedRuleId by rememberSaveable { mutableStateOf<String?>(null) }
+    var whitelistExpanded by rememberSaveable { mutableStateOf(false) }
     var scanSettingsExpanded by rememberSaveable { mutableStateOf(false) }
+    val folderPicker = rememberDirectoryPickerRequest { path ->
+        viewModel.addWhitelistItem(path, CleanerTarget.DIRECTORY)
+    }
+    val filesPicker = rememberAnyFilesPickerRequest { paths ->
+        viewModel.addWhitelistItems(paths, CleanerTarget.FILE)
+    }
+    val pickFolder = onPickWhitelistFolder ?: folderPicker::launch
+    val pickFiles = onPickWhitelistFiles ?: filesPicker::launch
+    val isPickingFolder = if (onPickWhitelistFolder != null) pickingWhitelistFolder else folderPicker.loading
+    val isPickingFiles = if (onPickWhitelistFiles != null) pickingWhitelistFile else filesPicker.loading
     val listState = rememberLazyListState()
     var previousRuleIds by remember { mutableStateOf(state.draft.rules.map { it.id }) }
     var loaded by remember { mutableStateOf(!state.loading) }
@@ -77,7 +95,8 @@ fun CleanerRulesScreen(
         it in listOf(
             CleanerRuleIssue.NO_ENABLED_RULES,
             CleanerRuleIssue.INVALID_SCHEMA,
-            CleanerRuleIssue.INVALID_ID
+            CleanerRuleIssue.INVALID_ID,
+            CleanerRuleIssue.INVALID_WHITELIST,
         )
     }
     val globalWarnings = validation.warnings.filter {
@@ -182,11 +201,18 @@ fun CleanerRulesScreen(
                                 color = if (changed == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        val fastEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                        val fastSpatialFloat = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+                        val fastSpatialSize = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntSize>()
                         AnimatedVisibility(
                             state.saving,
-                            enter = fadeIn(),
-                            exit = fadeOut()
-                        ) { CircularProgressIndicator(Modifier.size(24.dp)) }
+                            enter = fadeIn(fastEffects) +
+                                scaleIn(fastSpatialFloat, initialScale = 0.72f) +
+                                expandHorizontally(fastSpatialSize),
+                            exit = fadeOut(fastEffects) +
+                                scaleOut(fastSpatialFloat, targetScale = 0.72f) +
+                                shrinkHorizontally(fastSpatialSize),
+                        ) { ContainedLoadingIndicator(Modifier.size(32.dp).testTag("cleaner-rules-saving")) }
                         TextButton(onClick = onCancel, enabled = !state.saving) {
                             Text(
                                 stringResource(Res.string.cancel)
@@ -243,14 +269,26 @@ fun CleanerRulesScreen(
                                 Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                if (state.unsupported) Text(
-                                    stringResource(Res.string.cleaner_unsupported),
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                                if (state.saveFailed) Text(
-                                    stringResource(Res.string.cleaner_save_failed),
-                                    color = MaterialTheme.colorScheme.error
-                                )
+                                AnimatedVisibility(
+                                    state.unsupported,
+                                    enter = ruleContentEnter,
+                                    exit = ruleContentExit,
+                                ) {
+                                    Text(
+                                        stringResource(Res.string.cleaner_unsupported),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                AnimatedVisibility(
+                                    state.saveFailed,
+                                    enter = ruleContentEnter,
+                                    exit = ruleContentExit,
+                                ) {
+                                    Text(
+                                        stringResource(Res.string.cleaner_save_failed),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
                             }
                         }
                     }
@@ -299,6 +337,29 @@ fun CleanerRulesScreen(
                                 stringResource(Res.string.cleaner_empty_rules),
                                 Modifier.padding(16.dp),
                                 style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                    item(key = "whitelist") {
+                        Box(
+                            Modifier.animateItem(
+                                placementSpec = tween(280),
+                                fadeInSpec = null,
+                                fadeOutSpec = null
+                            )
+                        ) {
+                            WhitelistSection(
+                                whitelist = state.draft.whitelist,
+                                invalid = CleanerRuleIssue.INVALID_WHITELIST in validation.errors,
+                                editable = editable,
+                                expanded = whitelistExpanded,
+                                pickingFolder = isPickingFolder,
+                                pickingFile = isPickingFiles,
+                                onToggle = { whitelistExpanded = !whitelistExpanded },
+                                onAddFolder = pickFolder,
+                                onAddFiles = pickFiles,
+                                onRemove = viewModel::removeWhitelistItem,
+                                onClear = viewModel::clearWhitelist,
                             )
                         }
                     }
@@ -500,11 +561,13 @@ private fun RuleCard(
                         enabled = editable && (rule.enabled || issues.isEmpty()),
                         modifier = Modifier.testTag("rule-enabled-${rule.id}")
                             .semantics { contentDescription = enableLabel })
-                    Text(
-                        stringResource(if (rule.enabled) Res.string.cleaner_rule_enabled else Res.string.cleaner_rule_disabled),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    RuleContentSwap(rule.enabled, label = "rule-enabled-label") { isEnabled ->
+                        Text(
+                            stringResource(if (isEnabled) Res.string.cleaner_rule_enabled else Res.string.cleaner_rule_disabled),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 IconButton(onClick = onToggle) {
                     CleanerExpandIcon(
@@ -793,13 +856,15 @@ private fun ScanSettings(
                         stringResource(Res.string.cleaner_scan_settings),
                         style = MaterialTheme.typography.titleMedium
                     )
-                    Text(
-                        stringResource(
-                            if (invalid) Res.string.cleaner_invalid_depth else Res.string.cleaner_scan_options_summary,
-                            state.depthText.toIntOrNull() ?: 0
-                        ), style = MaterialTheme.typography.bodySmall,
-                        color = if (invalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    RuleContentSwap(invalid, label = "scan-settings-subtitle") { isInvalid ->
+                        Text(
+                            stringResource(
+                                if (isInvalid) Res.string.cleaner_invalid_depth else Res.string.cleaner_scan_options_summary,
+                                state.depthText.toIntOrNull() ?: 0
+                            ), style = MaterialTheme.typography.bodySmall,
+                            color = if (isInvalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onToggle,

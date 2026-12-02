@@ -10,6 +10,7 @@ import org.tool.kit.domain.cleaner.CleanerTextField
 import org.tool.kit.domain.cleaner.ConditionRelation
 import org.tool.kit.domain.cleaner.TextOperator
 import org.tool.kit.domain.cleaner.defaultBuildRule
+import org.tool.kit.domain.cleaner.normalizeWhitelistPath
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.cleaner_absolute_path
 import org.tool.kit.shared.generated.resources.cleaner_and
@@ -33,6 +34,7 @@ import org.tool.kit.shared.generated.resources.cleaner_invalid_depth
 import org.tool.kit.shared.generated.resources.cleaner_invalid_id
 import org.tool.kit.shared.generated.resources.cleaner_invalid_schema
 import org.tool.kit.shared.generated.resources.cleaner_invalid_size
+import org.tool.kit.shared.generated.resources.cleaner_invalid_whitelist
 import org.tool.kit.shared.generated.resources.cleaner_name_separator
 import org.tool.kit.shared.generated.resources.cleaner_no_enabled_rules
 import org.tool.kit.shared.generated.resources.cleaner_or
@@ -73,6 +75,7 @@ internal fun issueLabel(issue: CleanerRuleIssue) = stringResource(
         CleanerRuleIssue.DIRECTORY_SIZE -> Res.string.cleaner_directory_size
         CleanerRuleIssue.INVALID_SCHEMA -> Res.string.cleaner_invalid_schema
         CleanerRuleIssue.INVALID_ID -> Res.string.cleaner_invalid_id
+        CleanerRuleIssue.INVALID_WHITELIST -> Res.string.cleaner_invalid_whitelist
         CleanerRuleIssue.SPACE_WARNING -> Res.string.cleaner_space_warning
         CleanerRuleIssue.BROAD_WARNING -> Res.string.cleaner_broad_warning
         CleanerRuleIssue.DUPLICATE_RULE -> Res.string.cleaner_duplicate_rule
@@ -118,4 +121,11 @@ internal fun ruleSummary(rule: CleanerRuleGroup): String {
         targetLabel(rule.target),
         conditions.joinToString(join)
     )
+}
+
+internal fun whitelistDisplayName(path: String): String {
+    val normalized = normalizeWhitelistPath(path)
+    val trimmed = normalized.trimEnd('/', '\\')
+    if (trimmed.isEmpty() || Regex("^[A-Za-z]:$").matches(trimmed)) return normalized
+    return trimmed.substringAfterLast('/').substringAfterLast('\\').ifEmpty { normalized }
 }

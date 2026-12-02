@@ -1,11 +1,6 @@
 package org.tool.kit.feature.setting
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +21,6 @@ import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ElevatedToggleButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -56,6 +50,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.tool.kit.BuildConfig
+import org.tool.kit.feature.ui.ActionLoadingContent
+import org.tool.kit.feature.ui.AnimatedFadeContent
+import org.tool.kit.feature.ui.AnimatedSectionVisibility
 import org.tool.kit.feature.ui.FolderInput
 import org.tool.kit.feature.ui.StringInput
 import org.tool.kit.model.DarkThemeConfig
@@ -118,13 +115,13 @@ import kotlin.time.Duration.Companion.milliseconds
 @Composable
 fun SettingsScreen(state: SettingsUiState, isCheckUpdate: Boolean, onIntent: (SettingsIntent) -> Unit,
     onCheckUpdate: () -> Unit, onPickOutput: () -> Unit, onBrowse: (String) -> Unit, onOpenLog: () -> Unit,
-    librariesWindow: @Composable (() -> Unit) -> Unit) {
+    librariesWindow: @Composable (() -> Unit) -> Unit, pickingOutput: Boolean = false) {
     val developerMode = state.preferences.isEnableDeveloperMode
     Box(modifier = Modifier.padding(end = 14.dp)) {
         LazyColumn {
             item {
                 Spacer(Modifier.size(20.dp))
-                Conventional(state, isCheckUpdate, onIntent, onCheckUpdate, onPickOutput)
+                Conventional(state, isCheckUpdate, onIntent, onCheckUpdate, onPickOutput, pickingOutput)
             }
             item {
                 Spacer(Modifier.size(16.dp))
@@ -139,10 +136,9 @@ fun SettingsScreen(state: SettingsUiState, isCheckUpdate: Boolean, onIntent: (Se
                 KeyStore(state, onIntent)
             }
             item {
-                AnimatedVisibility(
+                AnimatedSectionVisibility(
                     visible = developerMode,
-                    enter = fadeIn() + expandVertically(),
-                    exit = shrinkVertically() + fadeOut()
+                    label = "settings-developer-mode",
                 ) {
                     Column {
                         Spacer(Modifier.size(16.dp))
@@ -205,22 +201,30 @@ private fun ApkAnalysisSetUp(
                     } else {
                         "LibChecker Rules"
                     }
-                    Text(
-                        text = summaryText,
-                        color = MaterialTheme.colorScheme.secondary,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    AnimatedFadeContent(
+                        targetState = summaryText,
+                        label = "lib-rules-summary",
+                    ) { text ->
+                        Text(
+                            text = text,
+                            color = MaterialTheme.colorScheme.secondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
-                AnimatedContent(targetState = state.updatingRules) { updating ->
-                    if (updating) {
-                        ContainedLoadingIndicator()
-                    } else {
-                        Button(
-                            onClick = { onIntent(SettingsIntent.UpdateLibRules) },
-                            modifier = Modifier.testTag("settings-update-lib-rules"),
-                        ) {
-                            Text(text = stringResource(Res.string.lib_rules_check_update))
-                        }
+                ActionLoadingContent(
+                    loading = state.updatingRules,
+                    indicatorSize = 40.dp,
+                    indicatorSlotSize = 48.dp,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.onPrimary,
+                    loadingTestTag = "settings-update-lib-rules-loading",
+                ) {
+                    Button(
+                        onClick = { onIntent(SettingsIntent.UpdateLibRules) },
+                        modifier = Modifier.testTag("settings-update-lib-rules"),
+                    ) {
+                        Text(text = stringResource(Res.string.lib_rules_check_update))
                     }
                 }
             }
@@ -275,7 +279,7 @@ private fun ApkSignatureSetUp(
                 onCheckedChange = { onIntent(SettingsIntent.DuplicateRemoval(it)) },
                 topPadding = 12.dp,
             ) {
-                AnimatedVisibility(!userData.duplicateFileRemoval) {
+                AnimatedSectionVisibility(!userData.duplicateFileRemoval, label = "duplicate-file-tips") {
                     Text(
                         text = stringResource(Res.string.delete_repeat_file_tips),
                         color = MaterialTheme.colorScheme.error,
@@ -289,7 +293,7 @@ private fun ApkSignatureSetUp(
                 onCheckedChange = { onIntent(SettingsIntent.AlignFileSize(it)) },
                 topPadding = 6.dp,
             ) {
-                AnimatedVisibility(!userData.alignFileSize) {
+                AnimatedSectionVisibility(!userData.alignFileSize, label = "file-alignment-tips") {
                     Text(
                         text = stringResource(Res.string.enable_file_alignment_tips),
                         color = MaterialTheme.colorScheme.error,
@@ -341,7 +345,7 @@ private fun KeyStore(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit)
                         text = stringResource(Res.string.target_key_type),
                         style = MaterialTheme.typography.bodyLarge
                     )
-                    AnimatedVisibility(userData.destStoreType == DestStoreType.JKS) {
+                    AnimatedSectionVisibility(userData.destStoreType == DestStoreType.JKS, label = "keystore-type-tips") {
                         Text(
                             text = stringResource(Res.string.target_key_type_tips),
                             color = MaterialTheme.colorScheme.error,
@@ -397,7 +401,7 @@ private fun KeyStore(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit)
                         text = stringResource(Res.string.target_key_size),
                         style = MaterialTheme.typography.bodyLarge
                     )
-                    AnimatedVisibility(userData.destStoreSize == DestStoreSize.ONE_THOUSAND_TWENTY_FOUR) {
+                    AnimatedSectionVisibility(userData.destStoreSize == DestStoreSize.ONE_THOUSAND_TWENTY_FOUR, label = "keystore-size-tips") {
                         Text(
                             text = stringResource(Res.string.target_key_size_tips),
                             color = MaterialTheme.colorScheme.error,
@@ -450,7 +454,7 @@ private fun KeyStore(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit)
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Conventional(
-    state: SettingsUiState, isCheckUpdate: Boolean, onIntent: (SettingsIntent) -> Unit, onCheckUpdate: () -> Unit, onPickOutput: () -> Unit
+    state: SettingsUiState, isCheckUpdate: Boolean, onIntent: (SettingsIntent) -> Unit, onCheckUpdate: () -> Unit, onPickOutput: () -> Unit, pickingOutput: Boolean = false
 ) {
     val themeConfig = DarkThemeConfig.valueOf(state.preferences.themeConfig.name)
 
@@ -473,6 +477,7 @@ private fun Conventional(
                 label = stringResource(Res.string.default_output_path),
                 isError = outPutError,
                 onPickerRequest = onPickOutput,
+                picking = pickingOutput,
                 onValueChange = { onIntent(SettingsIntent.OutputPath(it)) })
             Spacer(Modifier.size(18.dp))
             Column {
@@ -533,15 +538,18 @@ private fun Conventional(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                AnimatedContent(targetState = isCheckUpdate) { checkUpdate ->
-                    if (checkUpdate) {
-                        ContainedLoadingIndicator()
-                    } else {
-                        Button(onClick = {
-                            onCheckUpdate()
-                        }) {
-                            Text(text = stringResource(Res.string.check_for_updates))
-                        }
+                ActionLoadingContent(
+                    loading = isCheckUpdate,
+                    indicatorSize = 40.dp,
+                    indicatorSlotSize = 48.dp,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.onPrimary,
+                    loadingTestTag = "settings-check-update-loading",
+                ) {
+                    Button(onClick = {
+                        onCheckUpdate()
+                    }) {
+                        Text(text = stringResource(Res.string.check_for_updates))
                     }
                 }
             }
@@ -661,7 +669,7 @@ private fun About(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit, on
             ClickAbout(text = stringResource(Res.string.open_source_licenses)) {
                 isOpenLibraries = !isOpenLibraries
             }
-            if (state.logFilePath != null) {
+            AnimatedSectionVisibility(state.logFilePath != null, label = "about-log-file") {
                 ClickAbout(text = stringResource(Res.string.view_log_file)) {
                     onOpenLog()
                 }

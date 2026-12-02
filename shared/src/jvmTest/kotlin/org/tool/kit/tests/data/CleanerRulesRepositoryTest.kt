@@ -64,4 +64,45 @@ class CleanerRulesRepositoryTest {
         assertEquals(1, repo.state.value.config.revision)
         assertTrue(repo.beginDeletion()); repo.endDeletion()
     }
+
+    @Test fun whitelistRoundTripLegacyLoadWithoutWhitelistAndInvalidWhitelistRecovery() = runTest {
+        val settings = MapSettings().toFlowSettings(Dispatchers.Unconfined)
+        val repo = DefaultCleanerRulesRepository(settings)
+        repo.awaitReady()
+        repo.save(
+            CleanerRuleConfig(
+                whitelist = listOf(
+                    CleanerWhitelistItem(" /tmp/protected-dir/ ", CleanerTarget.DIRECTORY),
+                    CleanerWhitelistItem("/tmp/protected-dir", CleanerTarget.FILE),
+                    CleanerWhitelistItem("/tmp/keep.log", CleanerTarget.FILE),
+                )
+            )
+        )
+        val restored = DefaultCleanerRulesRepository(settings).awaitReady()
+        assertFalse(restored.recovered)
+        assertEquals(
+            listOf(
+                CleanerWhitelistItem("/tmp/protected-dir", CleanerTarget.DIRECTORY),
+                CleanerWhitelistItem("/tmp/keep.log", CleanerTarget.FILE),
+            ),
+            restored.config.whitelist,
+        )
+
+        val legacyJson = """{"schemaVersion":1,"revision":3,"maxDepth":8,"includeHidden":false,"rules":[{"id":"android-build","name":"Android build","enabled":true,"target":"DIRECTORY","relation":"ALL","conditions":[{"type":"org.tool.kit.domain.cleaner.CleanerCondition.Text","field":"NAME","operator":"EQUALS","value":"build"}],"defaultSelected":true}]}"""
+        val legacyRepo = DefaultCleanerRulesRepository(
+            MapSettings(DefaultCleanerRulesRepository.KEY to legacyJson).toFlowSettings(Dispatchers.Unconfined)
+        )
+        val legacyState = legacyRepo.awaitReady()
+        assertFalse(legacyState.recovered)
+        assertEquals(3, legacyState.config.revision)
+        assertTrue(legacyState.config.whitelist.isEmpty())
+
+        val invalidWhitelistJson = """{"schemaVersion":1,"revision":1,"maxDepth":10,"includeHidden":true,"rules":[{"id":"android-build","name":"Android build","enabled":true,"target":"DIRECTORY","relation":"ALL","conditions":[{"type":"org.tool.kit.domain.cleaner.CleanerCondition.Text","field":"NAME","operator":"EQUALS","value":"build"}],"defaultSelected":true}],"whitelist":[{"path":"relative/build","target":"DIRECTORY"}]}"""
+        val recoveredRepo = DefaultCleanerRulesRepository(
+            MapSettings(DefaultCleanerRulesRepository.KEY to invalidWhitelistJson).toFlowSettings(Dispatchers.Unconfined)
+        )
+        val recoveredState = recoveredRepo.awaitReady()
+        assertTrue(recoveredState.recovered)
+        assertEquals(CleanerRuleConfig(), recoveredState.config)
+    }
 }

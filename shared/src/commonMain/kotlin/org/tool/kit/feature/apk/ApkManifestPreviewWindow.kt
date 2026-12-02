@@ -61,6 +61,9 @@ import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import org.tool.kit.feature.ui.AnimatedFadeContent
+import org.tool.kit.feature.ui.AnimatedInlineVisibility
+import org.tool.kit.feature.ui.AnimatedScaleVisibility
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.apk_info_clear_search
 import org.tool.kit.shared.generated.resources.apk_info_copy_all
@@ -156,30 +159,44 @@ internal fun ApkManifestPreviewContent(
                 },
                 leadingIcon = { Icon(Icons.Outlined.Search, null) },
                 trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(
-                                Icons.Outlined.Close,
-                                stringResource(Res.string.apk_info_clear_search),
-                            )
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        AnimatedScaleVisibility(
+                            visible = query.isNotEmpty(),
+                            label = "manifest-clear-search",
+                        ) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(
+                                    Icons.Outlined.Close,
+                                    stringResource(Res.string.apk_info_clear_search),
+                                )
+                            }
                         }
                     }
                 },
             )
+            var lastLoadedCount by remember { mutableStateOf<Pair<Int, Int>?>(null) }
             if (state is ManifestPreviewState.Loaded) {
-                Text(
-                    text = if (trimmedQuery.isEmpty()) {
-                        stringResource(Res.string.apk_info_manifest_lines, allLines.size)
-                    } else {
-                        stringResource(
-                            Res.string.apk_info_manifest_matches,
-                            visibleLines.size,
-                            allLines.size,
-                        )
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                lastLoadedCount = visibleLines.size to allLines.size
+            }
+            AnimatedInlineVisibility(
+                visible = state is ManifestPreviewState.Loaded,
+                label = "manifest-count",
+            ) {
+                lastLoadedCount?.let { (visibleCount, totalCount) ->
+                    Text(
+                        text = if (trimmedQuery.isEmpty()) {
+                            stringResource(Res.string.apk_info_manifest_lines, totalCount)
+                        } else {
+                            stringResource(
+                                Res.string.apk_info_manifest_matches,
+                                visibleCount,
+                                totalCount,
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             FilledTonalButton(
                 onClick = { if (xml != null) onCopy(xml) },
@@ -193,32 +210,41 @@ internal fun ApkManifestPreviewContent(
         }
         HorizontalDivider()
         Box(Modifier.weight(1f).fillMaxWidth().testTag("apk-manifest-content")) {
-            when (state) {
-                ManifestPreviewState.Loading -> {
-                    Column(
-                        Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator()
-                        Text(
-                            stringResource(Res.string.apk_info_manifest_loading),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            AnimatedFadeContent(
+                targetState = state,
+                modifier = Modifier.fillMaxSize(),
+                contentKey = { it::class },
+                contentAlignment = Alignment.Center,
+                label = "manifest-preview-state",
+            ) { currentState ->
+                when (currentState) {
+                    ManifestPreviewState.Loading -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CircularProgressIndicator()
+                                Text(
+                                    stringResource(Res.string.apk_info_manifest_loading),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
-                }
 
-                ManifestPreviewState.Idle, ManifestPreviewState.Unavailable -> {
-                    Text(
-                        stringResource(Res.string.apk_info_manifest_unavailable),
-                        Modifier.align(Alignment.Center),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                    ManifestPreviewState.Idle, ManifestPreviewState.Unavailable -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                stringResource(Res.string.apk_info_manifest_unavailable),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
 
-                is ManifestPreviewState.Loaded -> {
+                    is ManifestPreviewState.Loaded -> {
                     val numberWidth = (lineNumberDigits * 9 + 16).dp
                     Row(Modifier.fillMaxSize()) {
                         SelectionContainer(Modifier.weight(1f).fillMaxHeight()) {
@@ -262,6 +288,7 @@ internal fun ApkManifestPreviewContent(
                         )
                     }
                 }
+            }
             }
         }
     }

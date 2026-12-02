@@ -3,12 +3,19 @@ package org.tool.kit.domain.cleaner
 import kotlinx.serialization.Serializable
 
 @Serializable
+data class CleanerWhitelistItem(
+    val path: String,
+    val target: CleanerTarget = CleanerTarget.DIRECTORY,
+)
+
+@Serializable
 data class CleanerRuleConfig(
     val schemaVersion: Int = 1,
     val revision: Long = 0,
     val maxDepth: Int = 10,
     val includeHidden: Boolean = true,
     val rules: List<CleanerRuleGroup> = listOf(defaultBuildRule()),
+    val whitelist: List<CleanerWhitelistItem> = emptyList(),
 )
 
 @Serializable
@@ -47,11 +54,39 @@ fun defaultBuildRule() = CleanerRuleGroup(
     conditions = listOf(CleanerCondition.Text(value = "build")),
 )
 
-fun CleanerRuleConfig.normalized() = copy(rules = rules.map { rule -> rule.copy(conditions = rule.conditions.map {
-    if (it is CleanerCondition.Text && it.field == CleanerTextField.RELATIVE_PATH) it.copy(value = normalizeRelativePath(it.value)) else it
-}) })
+fun CleanerRuleConfig.normalized() = copy(
+    rules = rules.map { rule ->
+        rule.copy(conditions = rule.conditions.map {
+            if (it is CleanerCondition.Text && it.field == CleanerTextField.RELATIVE_PATH) {
+                it.copy(value = normalizeRelativePath(it.value))
+            } else it
+        })
+    },
+    whitelist = whitelist
+        .map { it.copy(path = normalizeWhitelistPath(it.path)) }
+        .distinctBy { it.path },
+)
 
 fun normalizeRelativePath(value: String) = value.replace('\\', '/')
+
+/** Trims surrounding whitespace and removes trailing separators except filesystem roots. */
+fun normalizeWhitelistPath(value: String): String {
+    val trimmed = value.trim()
+    if (trimmed.isEmpty()) return ""
+    if (trimmed == "/" || trimmed == "\\") return trimmed
+    if (Regex("^[A-Za-z]:[/\\\\]$").matches(trimmed)) return trimmed
+    val stripped = trimmed.trimEnd('/', '\\')
+    if (stripped.isEmpty()) return trimmed.take(1)
+    if (Regex("^[A-Za-z]:$").matches(stripped)) return "$stripped${trimmed[2]}"
+    return stripped
+}
+
+fun isAbsoluteWhitelistPath(value: String): Boolean {
+    if (value.isEmpty() || '\u0000' in value) return false
+    return value.startsWith('/') ||
+        Regex("^[A-Za-z]:[/\\\\].*").matches(value) ||
+        value.startsWith("\\\\")
+}
 
 /** Decimal arithmetic without floating point rounding or Long overflow; fractional bytes are truncated. */
 fun sizeInBytes(value: String, unit: SizeUnit): Long? {
@@ -74,11 +109,21 @@ data class CleanerScanRequest(
     val maxDepth: Int,
     val includeHidden: Boolean,
     val rules: List<CleanerRuleGroup>,
+    val whitelist: List<CleanerWhitelistItem> = emptyList(),
 ) {
     companion object {
-        fun from(root: String, config: CleanerRuleConfig) = CleanerScanRequest(root, config.revision,
-            config.maxDepth, config.includeHidden, config.normalized().rules.filter { it.enabled }.map {
-                it.copy(conditions = it.conditions.toList())
-            })
+        fun from(root: String, config: CleanerRuleConfig): CleanerScanRequest {
+            val normalized = config.normalized()
+            return CleanerScanRequest(
+                root = root,
+                configRevision = config.revision,
+                maxDepth = config.maxDepth,
+                includeHidden = config.includeHidden,
+                rules = normalized.rules.filter { it.enabled }.map {
+                    it.copy(conditions = it.conditions.toList())
+                },
+                whitelist = normalized.whitelist.toList(),
+            )
+        }
     }
 }

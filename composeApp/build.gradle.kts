@@ -1,7 +1,13 @@
 import org.jetbrains.compose.desktop.application.dsl.AotMode
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -56,7 +62,6 @@ kotlin {
         jvmMain.dependencies {
             implementation(project.dependencies.platform(libs.koin.bom))
             implementation(libs.koin.core)
-            implementation(compose.desktop.currentOs)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.coroutines.swing)
         }
@@ -221,3 +226,108 @@ val macExtraPlistKeys: String
         <string>zh_CN</string>
       </array>
     """
+
+val currentJnaNativePrefix: String = run {
+    val osName = System.getProperty("os.name").lowercase()
+    val osArch = System.getProperty("os.arch").lowercase()
+    val jnaOs = when {
+        osName.contains("mac") || osName.contains("darwin") -> "darwin"
+        osName.contains("win") -> "win32"
+        osName.contains("linux") -> "linux"
+        else -> ""
+    }
+    val jnaArch = when (osArch) {
+        "aarch64", "arm64" -> "aarch64"
+        "amd64", "x86_64", "x64" -> "x86-64"
+        "x86", "i386", "i686" -> "x86"
+        else -> ""
+    }
+    if (jnaOs.isNotEmpty() && jnaArch.isNotEmpty()) "com/sun/jna/$jnaOs-$jnaArch/" else ""
+}
+
+val currentApktoolPrebuiltPrefix: String = run {
+    val osName = System.getProperty("os.name").lowercase()
+    when {
+        osName.contains("mac") || osName.contains("darwin") -> "prebuilt/macosx/"
+        osName.contains("win") -> "prebuilt/windows/"
+        osName.contains("linux") -> "prebuilt/linux/"
+        else -> ""
+    }
+}
+
+fun shouldStripReleaseJarEntry(
+    entryName: String,
+    targetJnaPrefix: String,
+    targetApktoolPrefix: String,
+): Boolean {
+    if (targetApktoolPrefix.isNotEmpty() &&
+        (entryName.startsWith("prebuilt/macosx/") ||
+            entryName.startsWith("prebuilt/linux/") ||
+            entryName.startsWith("prebuilt/windows/")) &&
+        !entryName.startsWith(targetApktoolPrefix)
+    ) {
+        return true
+    }
+    if (entryName.startsWith("org/bouncycastle/pqc/") && entryName.endsWith(".properties")) {
+        return true
+    }
+    if (targetJnaPrefix.isNotEmpty() &&
+        entryName.startsWith("com/sun/jna/") &&
+        !entryName.startsWith("com/sun/jna/platform/") &&
+        (entryName.endsWith("jnidispatch.dll") ||
+            entryName.endsWith("libjnidispatch.so") ||
+            entryName.endsWith("libjnidispatch.jnilib") ||
+            entryName.endsWith("libjnidispatch.a")) &&
+        !entryName.startsWith(targetJnaPrefix)
+    ) {
+        return true
+    }
+    return false
+}
+
+tasks.withType<AbstractProguardTask>().configureEach {
+    val targetJnaPrefix = currentJnaNativePrefix
+    val targetApktoolPrefix = currentApktoolPrebuiltPrefix
+    val outputDirectory = destinationDir
+    inputs.property("targetJnaNativePrefix", targetJnaPrefix)
+    inputs.property("targetApktoolPrebuiltPrefix", targetApktoolPrefix)
+    inputs.property("stripRedundantReleaseResources", true)
+
+    doLast {
+        val jars = outputDirectory.get().asFile.listFiles { file ->
+            file.isFile && file.extension.equals("jar", ignoreCase = true)
+        } ?: return@doLast
+
+        for (jarFile in jars) {
+            val tempJar = File(jarFile.parentFile, "${jarFile.name}.stripped.tmp")
+            ZipFile(jarFile).use { zip ->
+                ZipOutputStream(tempJar.outputStream().buffered()).use { zos ->
+                    val entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        val entry = entries.nextElement()
+                        if (shouldStripReleaseJarEntry(entry.name, targetJnaPrefix, targetApktoolPrefix)) {
+                            continue
+                        }
+                        val outEntry = ZipEntry(entry.name).apply {
+                            time = entry.time
+                            if (entry.method == ZipEntry.STORED) {
+                                method = ZipEntry.STORED
+                                size = entry.size
+                                compressedSize = entry.compressedSize
+                                crc = entry.crc
+                            } else {
+                                method = ZipEntry.DEFLATED
+                            }
+                        }
+                        zos.putNextEntry(outEntry)
+                        if (!entry.isDirectory) {
+                            zip.getInputStream(entry).use { it.copyTo(zos) }
+                        }
+                        zos.closeEntry()
+                    }
+                }
+            }
+            Files.move(tempJar.toPath(), jarFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}

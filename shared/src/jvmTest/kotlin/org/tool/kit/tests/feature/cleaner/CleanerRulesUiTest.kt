@@ -68,6 +68,7 @@ import org.tool.kit.domain.cleaner.ConditionRelation
 import org.tool.kit.domain.cleaner.DeleteBuildCacheResult
 import org.tool.kit.domain.cleaner.SizeUnit
 import org.tool.kit.domain.cleaner.TextOperator
+import org.tool.kit.domain.cleaner.CleanerWhitelistItem
 import org.tool.kit.domain.cleaner.defaultBuildRule
 import org.tool.kit.domain.repository.BuildCachesRepository
 import org.tool.kit.domain.usecase.DeleteBuildCachesUseCase
@@ -1428,4 +1429,97 @@ class CleanerRulesUiTest {
             Locale.setDefault(previousLocale)
         }
     }
+
+    @Test
+    fun whitelistSectionSupportsHeaderToggleAddRemoveClearSaveAndOverviewCount() =
+        runDesktopComposeUiTest(width = 800, height = 1000) {
+            val repo =
+                DefaultCleanerRulesRepository(MapSettings().toFlowSettings(Dispatchers.Unconfined))
+            val vm = CleanerRulesViewModel(repo)
+            val store = ViewModelStore().also { it.put("rules", vm) }
+            var showOverview by mutableStateOf(false)
+            try {
+                runOnIdle { vm.open() }
+                setContent {
+                    AppTheme(false) {
+                        val state by vm.uiState.collectAsState()
+                        if (showOverview) {
+                            CleanerScreen(
+                                state = CleanerUiState(config = repo.state.value.config),
+                                onIntent = {},
+                                onSelectDirectory = {},
+                                onOpenDirectory = {},
+                            )
+                        } else {
+                            CleanerRulesScreen(
+                                state = state,
+                                viewModel = vm,
+                                onCancel = {},
+                                onPickWhitelistFolder = {
+                                    vm.addWhitelistItem("/tmp/project/protected", CleanerTarget.DIRECTORY)
+                                },
+                                onPickWhitelistFiles = {
+                                    vm.addWhitelistItems(
+                                        listOf("/tmp/project/keep.log", "/tmp/project/build.apk"),
+                                        CleanerTarget.FILE,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+                waitUntil { !vm.uiState.value.loading }
+
+                val whitelistCard = onNodeWithTag("cleaner-whitelist")
+                val whitelistHeader = onNodeWithTag("cleaner-whitelist-header")
+                whitelistCard.assert(hasClickAction().not())
+                onNodeWithTag("cleaner-whitelist-add-folder").assertDoesNotExist()
+
+                whitelistHeader.performScrollTo().performClick()
+                onNodeWithTag("cleaner-whitelist-add-folder").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("cleaner-whitelist-add-file").assertIsDisplayed()
+                onNodeWithText("暂未添加白名单文件或文件夹。", substring = false).assertIsDisplayed()
+
+                // Clicking inside the card body does not collapse the section.
+                whitelistCard.performMouseInput {
+                    click(androidx.compose.ui.geometry.Offset(4f, height - 8f))
+                }
+                onNodeWithTag("cleaner-whitelist-add-folder").assertIsDisplayed()
+
+                onNodeWithTag("cleaner-whitelist-add-folder").performClick()
+                onNodeWithTag("cleaner-whitelist-add-file").performClick()
+
+                onNodeWithTag("whitelist-item-/tmp/project/protected").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("whitelist-item-/tmp/project/keep.log").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("whitelist-item-/tmp/project/build.apk").performScrollTo().assertIsDisplayed()
+                onNodeWithText("已保护 3 项（2 个文件 · 1 个文件夹）", substring = false).assertIsDisplayed()
+                onNodeWithText("有未保存的更改", substring = false).assertIsDisplayed()
+
+                onNodeWithTag("whitelist-remove-/tmp/project/keep.log").performScrollTo().performClick()
+                onNodeWithTag("whitelist-item-/tmp/project/keep.log").assertDoesNotExist()
+                onNodeWithText("已保护 2 项（1 个文件 · 1 个文件夹）", substring = false).assertIsDisplayed()
+
+                onNodeWithText("保存", substring = false).performClick()
+                waitUntil { vm.uiState.value.saved }
+                assertEquals(
+                    listOf(
+                        CleanerWhitelistItem("/tmp/project/protected", CleanerTarget.DIRECTORY),
+                        CleanerWhitelistItem("/tmp/project/build.apk", CleanerTarget.FILE),
+                    ),
+                    repo.state.value.config.whitelist,
+                )
+
+                runOnIdle { showOverview = true }
+                waitForIdle()
+                onNodeWithText("已启用 1 条规则 · 白名单 2 项", substring = false).assertIsDisplayed()
+
+                runOnIdle { showOverview = false; vm.open() }
+                waitUntil { !vm.uiState.value.loading }
+                whitelistHeader.performScrollTo().performClick()
+                onNodeWithTag("cleaner-whitelist-clear").performScrollTo().performClick()
+                onNodeWithText("暂未添加白名单文件或文件夹。", substring = false).assertIsDisplayed()
+            } finally {
+                store.clear()
+            }
+        }
 }

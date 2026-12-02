@@ -157,13 +157,10 @@ kotlin {
             api(libs.compose.runtime.saveable)
             api(libs.compose.ui)
             api(libs.compose.foundation)
-            api(libs.compose.material)
             api(libs.compose.material3)
             api(libs.compose.components.resources)
             api(libs.compose.material.icons.extended.desktop)
             api(libs.compose.navigation3.ui)
-            api(libs.compose.adaptive)
-            api(libs.compose.adaptive.navigation3)
             api(libs.compose.savedstate.compose)
 
             // Lifecycle
@@ -186,9 +183,6 @@ kotlin {
             // UI components
             implementation(libs.markdown.renderer.jvm)
             implementation(libs.markdown.renderer.m3)
-            implementation(libs.compottie)
-            implementation(libs.compottie.dot)
-            implementation(libs.compottie.resources)
 
             // About libraries
             implementation(libs.about.libraries.core)
@@ -206,30 +200,6 @@ kotlin {
             implementation(libs.filekit.core)
             implementation(libs.filekit.dialogs)
             implementation(libs.filekit.dialogs.compose)
-            // IntelliJ utilities (with extensive exclusions)
-            implementation("com.jetbrains.intellij.platform:util:253.29346.308") {
-                exclude(group = "com.fasterxml", module = "aalto-xml")
-                exclude(group = "com.github.ben-manes.caffeine", module = "caffeine")
-                exclude(group = "com.intellij.platform", module = "kotlinx-coroutines-core-jvm")
-                exclude(group = "com.intellij.platform", module = "kotlinx-coroutines-debug")
-                exclude(group = "com.jetbrains.intellij.platform", module = "util-jdom")
-                exclude(group = "com.jetbrains.intellij.platform", module = "util-class-loader")
-                exclude(group = "com.jetbrains.intellij.platform", module = "util-xml-dom")
-                exclude(group = "commons-codec", module = "commons-codec")
-                exclude(group = "commons-io", module = "commons-io")
-                exclude(group = "net.java.dev.jna", module = "jna-platform")
-                exclude(group = "org.apache.commons", module = "commons-compress")
-                exclude(
-                    group = "org.jetbrains.intellij.deps.fastutil",
-                    module = "intellij-deps-fastutil"
-                )
-                exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
-                exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-serialization-core-jvm")
-                exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-serialization-json-jvm")
-                exclude(group = "org.lz4", module = "lz4-java")
-                exclude(group = "org.slf4j", module = "log4j-over-slf4j")
-                exclude(group = "oro", module = "oro")
-            }
 
             // HTTP transport (including Apache5) stays behind UpdateRepository.
             implementation(libs.ktor.client.core)
@@ -242,13 +212,16 @@ kotlin {
             implementation(libs.jna)
             // APK parsing, signing, templates and bundled JVM jars.
             implementation(libs.android.apksig)
-            implementation(libs.android.sdk.common)
+            implementation(libs.android.sdk.common.get().copy()) {
+                exclude(group = "org.jetbrains.kotlin", module = "kotlin-reflect")
+            }
             implementation(libs.google.guava)
             implementation(libs.android.binary.resources)
             implementation(libs.android.apkanalyzer.get().copy()) {
                 // Apktool supplies its Smali fork under the same com.android.tools.smali packages.
                 // Keep that complete set; Google's artifacts duplicate classes in the release JAR.
                 exclude(group = "com.android.tools.smali")
+                exclude(group = "org.jetbrains.kotlin", module = "kotlin-reflect")
             }
             implementation(libs.android.zipflinger)
             implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar"))))
@@ -256,7 +229,6 @@ kotlin {
             implementation(libs.apktool.lib)
 
             implementation(libs.asm)
-            implementation(compose.desktop.currentOs)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.coroutines.swing)
         }
@@ -390,34 +362,4 @@ tasks.withType<Test>().configureEach {
     systemProperty("test.fixtureRoot", layout.buildDirectory.dir("test-fixtures").get().asFile.absolutePath)
     systemProperty("user.language", "zh")
     systemProperty("user.country", "CN")
-}
-
-// Reproducible AAR generation without changing desktop input fields.
-tasks.register<JavaExec>("generateValidationAar") {
-    group = "verification"
-    dependsOn("jvmMainClasses")
-    classpath(kotlin.targets["jvm"].compilations["main"].output.allOutputs, configurations["jvmRuntimeClasspath"])
-    mainClass.set("org.tool.kit.data.generator.JunkValidationCli")
-    maxHeapSize = "3g"
-    doFirst {
-        val manifest = providers.gradleProperty("junkProjects").orNull
-        val projectId = providers.gradleProperty("junkProject").orNull
-        val generatorVersion = providers.gradleProperty("junkGeneratorVersion").orNull
-        val compare = providers.gradleProperty("junkCompare").orNull?.toBooleanStrict() ?: false
-        val defaultOutput = layout.buildDirectory.dir(if (manifest == null) "aar-validation/small" else "aar-validation/projects")
-        val output = rootProject.file(providers.gradleProperty("junkOutput").getOrElse(defaultOutput.get().asFile.path))
-        if (manifest != null) {
-            args("--projects", rootProject.file(manifest).absolutePath, output.absolutePath)
-            projectId?.let { args("--project", it) }
-            generatorVersion?.let { args("--generator-version", it) }
-            if (compare) args("--compare")
-        } else {
-            require(projectId == null && generatorVersion == null && !compare) {
-                "junkProject, junkGeneratorVersion and junkCompare require junkProjects"
-            }
-            args(output.absolutePath,
-                providers.gradleProperty("junkPackages").getOrElse("12"), providers.gradleProperty("junkActivities").getOrElse("1"),
-                providers.gradleProperty("junkSeed").getOrElse("20260922"), providers.gradleProperty("junkAars").getOrElse("1"))
-        }
-    }
 }

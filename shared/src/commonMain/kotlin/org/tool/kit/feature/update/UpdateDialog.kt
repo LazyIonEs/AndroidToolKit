@@ -39,6 +39,8 @@ import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.markdownPadding
 import org.jetbrains.compose.resources.stringResource
 import org.tool.kit.BuildConfig
+import org.tool.kit.feature.ui.AnimatedFadeContent
+import org.tool.kit.feature.ui.AnimatedSectionVisibility
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.cancel
 import org.tool.kit.shared.generated.resources.connecting
@@ -76,22 +78,31 @@ fun UpdateDialog(uiState: org.tool.kit.feature.update.UpdateUiState, onIntent: (
             val download: () -> Unit = { onIntent(org.tool.kit.feature.update.UpdateIntent.Download) }
             AlertDialog(
                 icon = null, title = {
-                    val title = when (downloadState) {
-                        DownloadState.START -> "${BuildConfig.APP_NAME}-${update.version}"
-                        DownloadState.DOWNLOADING -> if (downloadProgress <= 0f) {
-                            stringResource(Res.string.connecting)
-                        } else {
-                            stringResource(
-                                Res.string.downloading,
-                                (downloadProgress * 100).roundToInt()
-                            )
-                        }
+                    AnimatedFadeContent(
+                        targetState = downloadState to (downloadProgress <= 0f),
+                        label = "update-dialog-title",
+                    ) { (stage, connecting) ->
+                        val title = when (stage) {
+                            DownloadState.START -> "${BuildConfig.APP_NAME}-${update.version}"
+                            DownloadState.DOWNLOADING -> if (connecting) {
+                                stringResource(Res.string.connecting)
+                            } else {
+                                stringResource(
+                                    Res.string.downloading,
+                                    (downloadProgress * 100).roundToInt()
+                                )
+                            }
 
-                        DownloadState.FINISH -> stringResource(Res.string.download_success)
+                            DownloadState.FINISH -> stringResource(Res.string.download_success)
+                        }
+                        Text(text = title)
                     }
-                    Text(text = title)
                 }, text = {
-                    AnimatedContent(downloadState) { state ->
+                    AnimatedFadeContent(
+                        targetState = downloadState,
+                        animateSize = true,
+                        label = "update-dialog-body",
+                    ) { state ->
                         when (state) {
                             DownloadState.START -> DownloadStartUI(
                                 update,
@@ -112,7 +123,11 @@ fun UpdateDialog(uiState: org.tool.kit.feature.update.UpdateUiState, onIntent: (
                         onIntent(org.tool.kit.feature.update.UpdateIntent.Dismiss)
                     }
                 }, confirmButton = {
-                    AnimatedContent(downloadState) { state ->
+                    AnimatedFadeContent(
+                        targetState = downloadState,
+                        contentAlignment = Alignment.Center,
+                        label = "update-dialog-confirm",
+                    ) { state ->
                         when (state) {
                             DownloadState.START -> TextButton(onClick = download) {
                                 Text(text = stringResource(Res.string.update))
@@ -241,16 +256,16 @@ private fun DownloadUI(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.Start
     ) {
-        val tips = when (state) {
-            DownloadState.START -> stringResource(Res.string.download_tips)
-            DownloadState.DOWNLOADING -> stringResource(Res.string.download_tips)
-            DownloadState.FINISH -> stringResource(Res.string.prepare_for_installation)
+        AnimatedFadeContent(
+            targetState = state == DownloadState.FINISH,
+            label = "update-download-tips",
+        ) { finished ->
+            Text(
+                text = stringResource(if (finished) Res.string.prepare_for_installation else Res.string.download_tips),
+                modifier = Modifier.padding(vertical = 4.dp),
+                style = MaterialTheme.typography.titleMedium,
+            )
         }
-        Text(
-            text = tips,
-            modifier = Modifier.padding(vertical = 4.dp),
-            style = MaterialTheme.typography.titleMedium,
-        )
         AnimatedContent(
             downloadProgress == 0f,
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
@@ -261,9 +276,10 @@ private fun DownloadUI(
                 LinearWavyProgressIndicator(progress = { downloadProgress })
             }
         }
-        AnimatedVisibility(
-            totalByte != 0L && state == DownloadState.DOWNLOADING,
-            modifier = Modifier.align(Alignment.End)
+        AnimatedSectionVisibility(
+            visible = totalByte != 0L && state == DownloadState.DOWNLOADING,
+            modifier = Modifier.align(Alignment.End),
+            label = "update-download-bytes",
         ) {
             Text(
                 text = "${

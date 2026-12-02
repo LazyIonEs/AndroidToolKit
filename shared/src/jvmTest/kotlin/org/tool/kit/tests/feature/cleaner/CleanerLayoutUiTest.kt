@@ -114,7 +114,6 @@ class CleanerLayoutUiTest {
                     assertEquals(page.right - 16f, picker.right, 1f)
                     assertEquals(page.bottom - 16f, picker.bottom, 1f)
                     assertTrue(welcome.bottom < picker.top, "The welcome content must leave room for the floating action")
-                    onNodeWithContentDescription("Lottie animation").assertDoesNotExist()
                     val cards = (1..3).map { index ->
                         onNodeWithTag("cleaner-welcome-step-0$index").assertIsDisplayed()
                             .fetchSemanticsNode().boundsInRoot

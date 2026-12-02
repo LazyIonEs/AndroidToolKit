@@ -107,7 +107,14 @@ class IconFactoryLayoutUiTest {
                 fun overview() = onNodeWithTag("icon-layout-overview").performClick()
                 fun detail() = onNodeWithTag("icon-layout-detail").performClick()
                 fun verifyActions(enabled: Boolean) {
-                    listOf("icon-generate", "icon-more-settings", "icon-pick-image").forEach {
+                    if (enabled) {
+                        onNodeWithTag("icon-generate").assertIsDisplayed().assertIsEnabled()
+                        onNodeWithTag("icon-progress").assertDoesNotExist()
+                    } else {
+                        onNodeWithTag("icon-progress").assertIsDisplayed()
+                        onNodeWithTag("icon-generate").assertDoesNotExist()
+                    }
+                    listOf("icon-more-settings", "icon-pick-image").forEach {
                         val node = onNodeWithTag(it).assertIsDisplayed()
                         if (enabled) node.assertIsEnabled() else node.assertIsNotEnabled()
                     }
@@ -126,7 +133,8 @@ class IconFactoryLayoutUiTest {
                         assertTrue(b.left >= bounds.left && b.right <= bounds.right && b.top >= bounds.top && b.bottom <= bounds.bottom,
                             "Text must fit the 800 × 600 page: $b")
                     }
-                    onNodeWithTag("icon-generate").assertIsDisplayed()
+                    if (state.busy) onNodeWithTag("icon-progress").assertIsDisplayed()
+                    else onNodeWithTag("icon-generate").assertIsDisplayed()
                     val bitmap = onNodeWithTag("icon-workspace").captureToImage().asSkiaBitmap()
                     output.resolve("800-600${if (english) "-en" else ""}-$stage.png")
                         .writeBytes(assertNotNull(Image.makeFromBitmap(bitmap).encodeToData()).bytes)
@@ -236,17 +244,18 @@ class IconFactoryLayoutUiTest {
                 assertEquals(listOf(IconFactoryIntent.Submit, IconFactoryIntent.SheetOpened), intents)
 
                 // Existing drag feedback remains available in the new layouts and suppressed while busy.
-                onNodeWithContentDescription("Lottie animation").assertDoesNotExist()
+                onNodeWithTag("file-drop-overlay").assertDoesNotExist()
                 mainClock.autoAdvance = false
                 runOnIdle { dragging = true }
                 mainClock.advanceTimeBy(400)
-                onNodeWithContentDescription("Lottie animation").assertIsDisplayed()
+                onNodeWithTag("icon-drop-overlay").assertIsDisplayed()
+                onNodeWithTag("file-drop-overlay").assertIsDisplayed()
                 runOnIdle { dragging = false }
                 mainClock.advanceTimeBy(500)
-                onNodeWithContentDescription("Lottie animation").assertDoesNotExist()
+                onNodeWithTag("file-drop-overlay").assertDoesNotExist()
                 runOnIdle { state = state.copy(busy = true); dragging = true }
                 mainClock.advanceTimeBy(500)
-                onNodeWithContentDescription("Lottie animation").assertDoesNotExist()
+                onNodeWithTag("file-drop-overlay").assertDoesNotExist()
             }
         } finally {
             Locale.setDefault(originalLocale)

@@ -5,7 +5,7 @@
 # Compose ComposerKt source info removal, and -dontnote for androidx/coroutines/serialization.
 
 # Preserve stack trace metadata, generic signatures, annotations, and inner-class info.
--keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod,*Annotation*
+-keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,*Annotation*
 
 # Preserve standard enum reflection methods.
 -keepclassmembers enum * {
@@ -66,7 +66,21 @@
 }
 
 # APK signing, verification, and Apktool internals.
--keep class org.bouncycastle.** { *; }
+# KeystoreHelper instantiates BouncyCastleProvider via JCA reflection for RSA/SHA-* signing and X.509 certs.
+-keep class org.bouncycastle.jce.provider.BouncyCastleProvider { *; }
+-keep class org.bouncycastle.jcajce.provider.asymmetric.RSA$Mappings { *; }
+-keep class org.bouncycastle.jcajce.provider.asymmetric.rsa.** { *; }
+-keep class org.bouncycastle.jcajce.provider.asymmetric.X509$Mappings { *; }
+-keep class org.bouncycastle.jcajce.provider.asymmetric.x509.** { *; }
+-keep class org.bouncycastle.jcajce.provider.digest.SHA1$Mappings { *; }
+-keep class org.bouncycastle.jcajce.provider.digest.SHA1** { *; }
+-keep class org.bouncycastle.jcajce.provider.digest.SHA256$Mappings { *; }
+-keep class org.bouncycastle.jcajce.provider.digest.SHA256** { *; }
+-keep class org.bouncycastle.jcajce.provider.digest.SHA384$Mappings { *; }
+-keep class org.bouncycastle.jcajce.provider.digest.SHA384** { *; }
+-keep class org.bouncycastle.jcajce.provider.digest.SHA512$Mappings { *; }
+-keep class org.bouncycastle.jcajce.provider.digest.SHA512** { *; }
+-keep class org.bouncycastle.jcajce.provider.drbg.** { *; }
 -keep class com.android.apksig.** { *; }
 -keep class brut.androlib.** { *; }
 
@@ -74,27 +88,14 @@
 # Targeted warning/note suppressions for optional & excluded third-party APIs
 # ---------------------------------------------------------------------------
 
-# Excluded transitive dependencies of com.jetbrains.intellij.platform:util
-# (see shared/build.gradle.kts) and optional IntelliJ/Fleet references.
--dontwarn com.intellij.**
--dontwarn org.jdom.**
--dontwarn it.unimi.dsi.fastutil.**
--dontwarn com.fasterxml.aalto.**
--dontwarn net.jpountz.lz4.**
--dontwarn org.apache.log4j.**
--dontwarn org.apache.oro.**
--dontwarn gnu.trove.**
--dontwarn fleet.util.multiplatform.**
--dontwarn kotlinx.coroutines.internal.intellij.**
--dontwarn kotlinx.coroutines.debug.**
-
 # Excluded kxml2 (see composeApp/build.gradle.kts) and optional Android tools deps.
 -dontwarn org.kxml2.io.**
 -dontwarn com.google.archivepatcher.**
 -dontwarn com.android.tools.apk.analyzer.internal.ApkFileByFileDiffParser$ListeningDiffGenerator
 -dontwarn com.google.auto.service.AutoService
 
-# Optional Logback & Jakarta/Javax Servlet/Mail/Activation integrations.
+# Optional Logback, commons-logging, and Jakarta/Javax Servlet/Mail/Activation integrations.
+-dontwarn org.apache.log4j.**
 -dontwarn jakarta.servlet.**
 -dontwarn javax.servlet.**
 -dontwarn jakarta.mail.**
@@ -126,7 +127,6 @@
 
 # Suppress noisy harmless reflection/dynamic-class notes in third-party libraries.
 -dontnote com.google.**
--dontnote com.intellij.**
 -dontnote com.sun.**
 -dontnote org.apache.**
 -dontnote org.bouncycastle.**

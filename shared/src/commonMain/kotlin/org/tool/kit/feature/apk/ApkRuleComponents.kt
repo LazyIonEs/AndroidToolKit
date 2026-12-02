@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import org.tool.kit.domain.apk.ApkLibrarySource
+import org.tool.kit.feature.ui.AnimatedFadeContent
+import org.tool.kit.feature.ui.AnimatedSectionVisibility
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.apk_info_sdk_contributors
 import org.tool.kit.shared.generated.resources.apk_info_sdk_description
@@ -77,15 +79,22 @@ internal fun ApkRuleIcon(
     size: Dp = 24.dp,
 ) {
     val bitmap = iconId?.let(icons::get)
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = null,
-            modifier = modifier.size(size),
-            colorFilter = if (isSimpleColorIcon) ColorFilter.tint(LocalContentColor.current) else null,
-        )
-    } else {
-        Icon(fallback, null, modifier.size(size))
+    AnimatedFadeContent(
+        targetState = bitmap,
+        contentKey = { it != null },
+        contentAlignment = Alignment.Center,
+        label = "apk-rule-icon",
+    ) { resolved ->
+        if (resolved != null) {
+            Image(
+                bitmap = resolved,
+                contentDescription = null,
+                modifier = modifier.size(size),
+                colorFilter = if (isSimpleColorIcon) ColorFilter.tint(LocalContentColor.current) else null,
+            )
+        } else {
+            Icon(fallback, null, modifier.size(size))
+        }
     }
 }
 
@@ -156,113 +165,139 @@ internal fun ApkRuleDetailSection(
             ApkRuleIcon(iconId, isSimpleColorIcon, icons, fallbackIcon, size = 28.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(label, style = MaterialTheme.typography.titleSmall)
-                if (matchedByRegex != null) {
-                    Surface(
-                        shape = MaterialTheme.shapes.extraSmall,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                    ) {
-                        Text(
-                            stringResource(
-                                if (matchedByRegex) Res.string.apk_info_sdk_match_regex
-                                else Res.string.apk_info_sdk_match_exact
-                            ),
-                            Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
+                AnimatedSectionVisibility(
+                    visible = matchedByRegex != null,
+                    label = "apk-rule-match-badge",
+                ) {
+                    matchedByRegex?.let { byRegex ->
+                        Surface(
+                            shape = MaterialTheme.shapes.extraSmall,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (byRegex) Res.string.apk_info_sdk_match_regex
+                                    else Res.string.apk_info_sdk_match_exact
+                                ),
+                                Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
                     }
                 }
             }
         }
-        if (!ruleName.isNullOrBlank()) {
-            ApkCopyField(
-                stringResource(Res.string.apk_info_sdk_match_rule),
-                ruleName,
-                onCopy,
-                technical = true,
-            )
+        AnimatedSectionVisibility(
+            visible = !ruleName.isNullOrBlank(),
+            label = "apk-rule-match-rule",
+        ) {
+            ruleName?.takeIf { it.isNotBlank() }?.let { rule ->
+                ApkCopyField(
+                    stringResource(Res.string.apk_info_sdk_match_rule),
+                    rule,
+                    onCopy,
+                    technical = true,
+                )
+            }
         }
         if (!hasDetail) {
             ApkDetailNote(stringResource(Res.string.apk_info_sdk_detail_unavailable))
         } else {
-            when (detailState) {
-                null, RuleDetailState.Loading -> {
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Text(
-                            stringResource(Res.string.apk_info_sdk_detail_loading),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            AnimatedFadeContent(
+                targetState = detailState,
+                contentKey = { current ->
+                    when (current) {
+                        null, RuleDetailState.Loading -> "loading"
+                        RuleDetailState.Unavailable -> "unavailable"
+                        RuleDetailState.Error -> "error"
+                        is RuleDetailState.Loaded -> "loaded:${current.detail.uuid}:${current.detail.ruleId}"
                     }
-                }
-
-                RuleDetailState.Unavailable -> {
-                    ApkDetailNote(stringResource(Res.string.apk_info_sdk_detail_unavailable))
-                }
-
-                RuleDetailState.Error -> {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            stringResource(Res.string.apk_info_sdk_detail_error),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        TextButton(onClick = { onLoadDetail(uuid, ruleId, true) }) {
-                            Text(stringResource(Res.string.apk_info_sdk_detail_retry))
+                },
+                animateSize = true,
+                label = "apk-rule-detail-state",
+            ) { currentDetailState ->
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (currentDetailState) {
+                        null, RuleDetailState.Loading -> {
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Text(
+                                    stringResource(Res.string.apk_info_sdk_detail_loading),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                    }
-                }
 
-                is RuleDetailState.Loaded -> {
-                    val detail = detailState.detail
-                    if (detail.devTeam.isNotBlank()) {
-                        ApkCopyField(stringResource(Res.string.apk_info_sdk_dev_team), detail.devTeam, onCopy)
-                    }
-                    if (detail.description.isNotBlank()) {
-                        ApkDetailField(stringResource(Res.string.apk_info_sdk_description), detail.description)
-                    }
-                    if (detail.sourceLink.isNotBlank()) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ApkCopyField(
-                                stringResource(Res.string.apk_info_sdk_source_link),
-                                detail.sourceLink,
-                                onCopy,
-                                Modifier.weight(1f),
-                                technical = true,
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            ApkInfoTooltip(stringResource(Res.string.apk_info_sdk_open_link)) {
-                                IconButton(
-                                    onClick = { onOpenUrl(detail.sourceLink) },
-                                    modifier = Modifier.testTag("apk-rule-open-link"),
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Outlined.OpenInNew,
-                                        stringResource(Res.string.apk_info_sdk_open_link),
-                                        Modifier.size(20.dp),
-                                    )
+                        RuleDetailState.Unavailable -> {
+                            ApkDetailNote(stringResource(Res.string.apk_info_sdk_detail_unavailable))
+                        }
+
+                        RuleDetailState.Error -> {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    stringResource(Res.string.apk_info_sdk_detail_error),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                TextButton(onClick = { onLoadDetail(uuid, ruleId, true) }) {
+                                    Text(stringResource(Res.string.apk_info_sdk_detail_retry))
                                 }
                             }
                         }
-                    }
-                    if (detail.contributors.isNotEmpty()) {
-                        HorizontalDivider()
-                        ApkDetailField(
-                            stringResource(Res.string.apk_info_sdk_contributors),
-                            detail.contributors.joinToString(", "),
-                        )
+
+                        is RuleDetailState.Loaded -> {
+                            val detail = currentDetailState.detail
+                            if (detail.devTeam.isNotBlank()) {
+                                ApkCopyField(stringResource(Res.string.apk_info_sdk_dev_team), detail.devTeam, onCopy)
+                            }
+                            if (detail.description.isNotBlank()) {
+                                ApkDetailField(stringResource(Res.string.apk_info_sdk_description), detail.description)
+                            }
+                            if (detail.sourceLink.isNotBlank()) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ApkCopyField(
+                                        stringResource(Res.string.apk_info_sdk_source_link),
+                                        detail.sourceLink,
+                                        onCopy,
+                                        Modifier.weight(1f),
+                                        technical = true,
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    ApkInfoTooltip(stringResource(Res.string.apk_info_sdk_open_link)) {
+                                        IconButton(
+                                            onClick = { onOpenUrl(detail.sourceLink) },
+                                            modifier = Modifier.testTag("apk-rule-open-link"),
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Outlined.OpenInNew,
+                                                stringResource(Res.string.apk_info_sdk_open_link),
+                                                Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (detail.contributors.isNotEmpty()) {
+                                HorizontalDivider()
+                                ApkDetailField(
+                                    stringResource(Res.string.apk_info_sdk_contributors),
+                                    detail.contributors.joinToString(", "),
+                                )
+                            }
+                        }
                     }
                 }
             }

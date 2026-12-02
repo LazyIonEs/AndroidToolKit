@@ -62,6 +62,7 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.tool.kit.domain.apk.ApkArchivePreviewKind
 import org.tool.kit.domain.apk.ApkLibRulesMetadata
+import org.tool.kit.feature.ui.AnimatedFadeContent
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.apk_info_abi
 import org.tool.kit.shared.generated.resources.apk_info_back
@@ -115,19 +116,21 @@ internal fun ApkInformationResult(
     onOpenManifest: () -> Unit = {},
     onPreviewFile: (String, ApkArchivePreviewKind) -> Unit = { _, _ -> },
     onCloseEntryPreview: () -> Unit = {},
+    pickingFile: Boolean = false,
     onCopy: (String) -> Unit
 ) {
-    key(inputFile, result) {
-        var tab by rememberSaveable { mutableIntStateOf(0) }
-        var checksOrigin by rememberSaveable { mutableStateOf<Int?>(null) }
-        var iconOpen by rememberSaveable { mutableStateOf(false) }
-        var manifestOpen by rememberSaveable { mutableStateOf(false) }
-        val pages = rememberSaveableStateHolder()
-        val focus = LocalFocusManager.current
-        val select: (Int) -> Unit = { focus.clearFocus(); checksOrigin = null; tab = it }
-        val checks = { focus.clearFocus(); checksOrigin = tab; tab = 4 }
-        Column(Modifier.fillMaxSize()) {
-            ApkIdentity(result, onCopy, onPickFile) { iconOpen = true }
+    var tab by rememberSaveable(inputFile, result) { mutableIntStateOf(0) }
+    var checksOrigin by rememberSaveable(inputFile, result) { mutableStateOf<Int?>(null) }
+    var iconOpen by rememberSaveable(inputFile, result) { mutableStateOf(false) }
+    var manifestOpen by rememberSaveable(inputFile, result) { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val select: (Int) -> Unit = { focus.clearFocus(); checksOrigin = null; tab = it }
+    val checks = { focus.clearFocus(); checksOrigin = tab; tab = 4 }
+    Column(Modifier.fillMaxSize()) {
+        // Keep the identity bar outside the keyed workspace so replacing an APK animates the button smoothly.
+        ApkIdentity(result, onCopy, onPickFile, pickingFile) { iconOpen = true }
+        key(inputFile, result) {
+            val pages = rememberSaveableStateHolder()
             SecondaryTabRow(tab) {
                 val titles = listOf(
                     stringResource(Res.string.apk_info_composition),
@@ -215,44 +218,44 @@ internal fun ApkInformationResult(
                 }
             }
         }
-        // Dispose the native icon and manifest windows immediately when this file leaves the result state.
-        if (active && iconOpen && result.icon != null) {
-            Window(
-                onCloseRequest = { iconOpen = false },
-                state = rememberWindowState(size = DpSize(450.dp, 450.dp)),
-                title = stringResource(Res.string.apk_info_icon_preview),
-                icon = painterResource(Res.drawable.icon),
-                alwaysOnTop = true
-            ) {
-                AppTheme(dark) {
-                    Surface(Modifier.fillMaxSize()) {
-                        CoilZoomAsyncImage(
-                            model = getImageRequest(result.icon),
-                            contentDescription = stringResource(Res.string.apk_info_icon_preview),
-                            modifier = Modifier.fillMaxSize().testTag("apk-icon-preview")
-                        )
-                    }
+    }
+    // Dispose the native icon and manifest windows immediately when this file leaves the result state.
+    if (active && iconOpen && result.icon != null) {
+        Window(
+            onCloseRequest = { iconOpen = false },
+            state = rememberWindowState(size = DpSize(450.dp, 450.dp)),
+            title = stringResource(Res.string.apk_info_icon_preview),
+            icon = painterResource(Res.drawable.icon),
+            alwaysOnTop = true
+        ) {
+            AppTheme(dark) {
+                Surface(Modifier.fillMaxSize()) {
+                    CoilZoomAsyncImage(
+                        model = getImageRequest(result.icon),
+                        contentDescription = stringResource(Res.string.apk_info_icon_preview),
+                        modifier = Modifier.fillMaxSize().testTag("apk-icon-preview")
+                    )
                 }
             }
         }
-        if (active && manifestOpen) {
-            ApkManifestPreviewWindow(
-                appLabel = result.label,
-                state = manifestPreview,
-                dark = dark,
-                onCopy = onCopy,
-                onCloseRequest = { manifestOpen = false },
-            )
-        }
-        if (active && entryPreview !is ArchiveEntryPreviewState.Idle) {
-            ApkArchivePreviewWindow(
-                appLabel = result.label,
-                state = entryPreview,
-                dark = dark,
-                onCopy = onCopy,
-                onCloseRequest = onCloseEntryPreview,
-            )
-        }
+    }
+    if (active && manifestOpen) {
+        ApkManifestPreviewWindow(
+            appLabel = result.label,
+            state = manifestPreview,
+            dark = dark,
+            onCopy = onCopy,
+            onCloseRequest = { manifestOpen = false },
+        )
+    }
+    if (active && entryPreview !is ArchiveEntryPreviewState.Idle) {
+        ApkArchivePreviewWindow(
+            appLabel = result.label,
+            state = entryPreview,
+            dark = dark,
+            onCopy = onCopy,
+            onCloseRequest = onCloseEntryPreview,
+        )
     }
 }
 
@@ -261,6 +264,7 @@ private fun ApkIdentity(
     result: ApkInformationResultUi,
     onCopy: (String) -> Unit,
     onPickFile: () -> Unit,
+    pickingFile: Boolean = false,
     onIcon: () -> Unit
 ) {
     Row(
@@ -279,9 +283,15 @@ private fun ApkIdentity(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.primaryContainer
             ) {
-                Box(Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
-                    if (result.icon != null) Image(
-                        result.icon,
+                AnimatedFadeContent(
+                    targetState = result.icon,
+                    modifier = Modifier.fillMaxSize().padding(6.dp),
+                    contentKey = { it != null },
+                    contentAlignment = Alignment.Center,
+                    label = "apk-identity-icon",
+                ) { icon ->
+                    if (icon != null) Image(
+                        icon,
                         iconLabel,
                         Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit
@@ -362,7 +372,7 @@ private fun ApkIdentity(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        ApkSelectButton(onPickFile, replace = true)
+        ApkSelectButton(onPickFile, replace = true, loading = pickingFile)
     }
 }
 

@@ -30,6 +30,7 @@ import org.tool.kit.domain.junk.BYTES_PER_TENTH_MB
 import org.tool.kit.domain.junk.JunkAarSizeRange
 import org.tool.kit.domain.junk.JunkAarSizeRange.Companion.BYTES_PER_MB
 import org.tool.kit.domain.junk.formatRoundedAarSize
+import org.tool.kit.feature.ui.AnimatedSectionVisibility
 import org.tool.kit.model.JunkMode
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.aar_maximum_size
@@ -64,7 +65,7 @@ internal fun AarSizeFields(
                 }
             },
         )
-        if (isError) {
+        AnimatedSectionVisibility(visible = isError, label = "aar-size-error") {
             Text(
                 stringResource(Res.string.aar_size_range_invalid, *mode.sizeRangeMessageArgs()),
                 style = MaterialTheme.typography.bodySmall,

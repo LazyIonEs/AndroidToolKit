@@ -66,11 +66,23 @@ internal fun ApkExpandableSearch(
                     enabled = enabled,
                     modifier = Modifier.size(48.dp).testTag("$tag-toggle")
                         .semantics { stateDescription = toggleLabel }) {
-                    Icon(
-                        if (expanded) Icons.Outlined.Close else Icons.Outlined.Search,
-                        toggleLabel,
-                        Modifier.size(24.dp)
-                    )
+                    val iconEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                    val iconSpatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+                    AnimatedContent(
+                        targetState = expanded,
+                        transitionSpec = {
+                            (fadeIn(iconEffects) + scaleIn(iconSpatial, initialScale = 0.72f)) togetherWith
+                                (fadeOut(iconEffects) + scaleOut(iconSpatial, targetScale = 0.72f))
+                        },
+                        contentAlignment = Alignment.Center,
+                        label = "$tag-toggle-icon",
+                    ) { isExpanded ->
+                        Icon(
+                            if (isExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                            toggleLabel,
+                            Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
         }

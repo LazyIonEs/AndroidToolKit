@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import org.koin.compose.viewmodel.koinViewModel
-import org.tool.kit.feature.ui.FeaturePage
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.tool.kit.feature.ui.rememberDirectoryPickerRequest
 
@@ -14,7 +13,5 @@ fun KeyStoreGenerationRoute(viewModel: KeyStoreGenerationViewModel = koinViewMod
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val picker = rememberDirectoryPickerRequest { viewModel.onIntent(KeyStoreGenerationIntent.OutputPathChanged(it)) }
     LaunchedEffect(viewModel) { viewModel.onIntent(KeyStoreGenerationIntent.Refresh) }
-    FeaturePage(busy = state.busy) {
-        KeyStoreGenerationScreen(state, viewModel::onIntent, picker)
-    }
+    KeyStoreGenerationScreen(state, viewModel::onIntent, picker::launch, pickingOutput = picker.loading)
 }

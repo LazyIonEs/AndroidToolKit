@@ -49,6 +49,29 @@ class ApkInformationViewModelTest {
             assertEquals(6, events.map { it.effectId }.distinct().size)
         }
     }
+    @Test fun failureWhileReplacingLoadedApkPreservesPreviousResult() = runTest {
+        ApkVmFixture(StandardTestDispatcher(testScheduler)).use { f ->
+            val events = mutableListOf<AppEffect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { f.effects.effects.toList(events) }
+            runCurrent()
+            f.vm.onIntent(ReadApk("A.apk")); runCurrent()
+            f.repository.outputs[0].complete("application: label='A'"); runCurrent()
+            assertEquals(ApkInformationPhase.Result, f.vm.uiState.value.phase)
+            assertEquals("A", f.vm.uiState.value.result?.label)
+
+            f.vm.onIntent(ReadApk("broken.apk")); runCurrent()
+            assertTrue(f.vm.uiState.value.busy)
+            assertEquals("A", f.vm.uiState.value.result?.label)
+            assertEquals("A.apk", f.vm.uiState.value.inputFile)
+
+            f.repository.outputs[1].completeExceptionally(Exception("broken")); runCurrent()
+            assertEquals(ApkInformationPhase.Result, f.vm.uiState.value.phase)
+            assertFalse(f.vm.busy.value)
+            assertEquals("A", f.vm.uiState.value.result?.label)
+            assertEquals("A.apk", f.vm.uiState.value.inputFile)
+            assertEquals(listOf<UiMessage>(UiMessage.Text("broken")), events.map { it.snackbar.message })
+        }
+    }
     @Test fun rawCopyPreservesEveryCharacterAndAcknowledgesOnlySuccessfulWrite() = runTest {
         ApkVmFixture(StandardTestDispatcher(testScheduler)).use { f ->
             val events = mutableListOf<AppEffect>()

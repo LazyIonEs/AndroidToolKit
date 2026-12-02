@@ -65,7 +65,13 @@ class ApkInformationViewModel(
             manifestJob = null
             entryPreviewJob?.cancel()
             entryPreviewJob = null
-            _uiState.update { if (it.busy) it.copy(phase = ApkInformationPhase.Idle) else it }
+            _uiState.update {
+                if (it.busy) {
+                    it.copy(phase = if (it.result != null) ApkInformationPhase.Result else ApkInformationPhase.Idle)
+                } else {
+                    it
+                }
+            }
         }
     }
 
@@ -89,10 +95,7 @@ class ApkInformationViewModel(
                 _uiState.update {
                     it.copy(
                         phase = ApkInformationPhase.Loading,
-                        inputFile = intent.path,
-                        result = null,
-                        ruleIcons = emptyMap(),
-                        ruleDetails = emptyMap(),
+                        inputFile = if (it.result == null) intent.path else it.inputFile,
                         manifestPreview = ManifestPreviewState.Idle,
                         entryPreview = ArchiveEntryPreviewState.Idle,
                     )
@@ -170,6 +173,7 @@ class ApkInformationViewModel(
                         _uiState.update {
                             it.copy(
                                 phase = ApkInformationPhase.Result,
+                                inputFile = intent.path,
                                 result = loaded.result,
                                 ruleIcons = loaded.ruleIcons,
                                 ruleDetails = emptyMap(),
@@ -178,12 +182,16 @@ class ApkInformationViewModel(
                         }
                     }, onFailure = { error ->
                         _uiState.update {
-                            it.copy(
-                                phase = ApkInformationPhase.Idle,
-                                result = null,
-                                ruleIcons = emptyMap(),
-                                ruleDetails = emptyMap(),
-                            )
+                            if (it.result != null) {
+                                it.copy(phase = ApkInformationPhase.Result)
+                            } else {
+                                it.copy(
+                                    phase = ApkInformationPhase.Idle,
+                                    result = null,
+                                    ruleIcons = emptyMap(),
+                                    ruleDetails = emptyMap(),
+                                )
+                            }
                         }
                         val message =
                             if (error is ApkCommandFailed) UiMessage.Resource(Res.string.exec_command_error)

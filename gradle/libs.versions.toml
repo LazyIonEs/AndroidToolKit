@@ -1,12 +1,11 @@
 [versions]
 compose = "1.4.0"
 compose-compiler = "1.5.8"
-compose-plugin = "1.13.0-rc01"
-compose-material3 = "1.13.0-rc01"
+compose-plugin = "1.13.0"
+compose-material3 = "1.13.0"
 navigation3 = "1.2.0"
 savedstate = "1.4.0"
 icons = "1.7.3"
-adaptive = "1.4.0-alpha01"
 lifecycle = "2.11.0"
 junit = "4.13.2"
 kotlin = "2.4.21"
@@ -33,7 +32,6 @@ apktool = "3.0.3"
 ktor = "3.6.2"
 markdown = "0.46.0"
 logback = "1.6.8"
-compottie = "2.3.3"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -44,13 +42,10 @@ compose-runtime-saveable = { module = "org.jetbrains.compose.runtime:runtime-sav
 compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose-plugin" }
 compose-ui-test = { module = "org.jetbrains.compose.ui:ui-test", version.ref = "compose-plugin" }
 compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose-plugin" }
-compose-material = { module = "org.jetbrains.compose.material:material", version.ref = "compose-plugin" }
 compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "compose-material3" }
 compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "compose-plugin" }
 compose-material-icons-extended-desktop = { module = "org.jetbrains.compose.material:material-icons-extended", version.ref = "icons" }
 compose-navigation3-ui = { module = "org.jetbrains.androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
-compose-adaptive = { module = "org.jetbrains.compose.material3.adaptive:adaptive", version.ref = "adaptive" }
-compose-adaptive-navigation3 = { module = "org.jetbrains.compose.material3.adaptive:adaptive-navigation3", version.ref = "adaptive"}
 compose-savedstate-compose = { module = "org.jetbrains.androidx.savedstate:savedstate-compose", version.ref = "savedstate" }
 # https://mvnrepository.com/artifact/org.jetbrains.androidx.lifecycle/lifecycle-viewmodel-compose
 lifecycle-viewmodel-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
@@ -121,10 +116,6 @@ ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx
 # https://github.com/mikepenz/multiplatform-markdown-renderer
 markdown-renderer-jvm = { module = "com.mikepenz:multiplatform-markdown-renderer-jvm", version.ref = "markdown" }
 markdown-renderer-m3 = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version.ref = "markdown" }
-# https://github.com/alexzhirkevich/compottie
-compottie = { module = "io.github.alexzhirkevich:compottie", version.ref = "compottie" }
-compottie-dot = { module = "io.github.alexzhirkevich:compottie-dot", version.ref = "compottie" }
-compottie-resources = { module = "io.github.alexzhirkevich:compottie-resources", version.ref = "compottie" }
 
 [plugins]
 # https://github.com/InsertKoinIO/koin-compiler-plugin

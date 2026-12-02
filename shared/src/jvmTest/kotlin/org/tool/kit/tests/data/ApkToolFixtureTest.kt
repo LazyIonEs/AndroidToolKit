@@ -40,6 +40,15 @@ class ApkToolFixtureTest {
         Files.setPosixFilePermissions(installed.toPath(), PosixFilePermissions.fromString("r-xr-xr-x"))
         try {
             assertFalse(installed.canWrite(), "The installation fixture really must be read-only")
+            val osName = System.getProperty("os.name").lowercase()
+            val osArch = System.getProperty("os.arch").lowercase()
+            val os = when {
+                osName.contains("win") -> "windows"
+                osName.contains("mac") || osName.contains("darwin") ->
+                    if (osArch == "aarch64" || osArch == "arm64") "macos-arm64" else "macos-x64"
+                else -> "linux"
+            }
+            val aaptLocator = Aapt2Locator({ template.parentFile.parentFile.resolve(os).path }, os == "windows")
             val useCase = BuildApkUseCase(JvmApkToolDataSource(installedTemplate, Dispatchers.IO),
                 SignApkUseCase(JvmApkSignerDataSource(Dispatchers.IO)), JvmApkBuildWorkspaces(cache, Dispatchers.IO))
             val result = useCase(request(output, icon)) as BuildApkOutcome.Success
@@ -48,8 +57,7 @@ class ApkToolFixtureTest {
             assertEquals(built.length(), result.sizeBytes)
             assertNull(result.signing)
             assertFalse(ApkVerifier.Builder(built).build().verify().isVerified)
-            val os = if (System.getProperty("os.name").lowercase().contains("win")) "windows" else if (System.getProperty("os.arch") == "aarch64") "macos-arm64" else "macos-x64"
-            val aapt = Aapt2DataSource(Aapt2Locator({ template.parentFile.parentFile.resolve(os).path }), JvmProcessRunner(Dispatchers.IO), Dispatchers.IO)
+            val aapt = Aapt2DataSource(aaptLocator, JvmProcessRunner(Dispatchers.IO), Dispatchers.IO)
             val badging = aapt.badging(built.path)
             assertContains(badging, "name='org.fixture.generated'")
             assertContains(badging, "versionCode='12'")

@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
+import org.tool.kit.feature.ui.ActionLoadingContent
 import org.tool.kit.feature.ui.FolderInput
 import org.tool.kit.model.JunkMode
 import org.tool.kit.shared.generated.resources.Res
@@ -106,7 +107,12 @@ private val scrollbarGutter = 12.dp
  * @Version     : 1.0
  */
 @Composable
-fun JunkCodeScreen(state: JunkCodeUiState, onIntent: (JunkCodeIntent) -> Unit, pickOutput: () -> Unit) {
+fun JunkCodeScreen(
+    state: JunkCodeUiState,
+    onIntent: (JunkCodeIntent) -> Unit,
+    pickOutput: () -> Unit,
+    pickingOutput: Boolean = false,
+) {
     Card(
         modifier = Modifier.fillMaxSize()
             .padding(top = 20.dp, bottom = 20.dp, end = 14.dp)
@@ -122,6 +128,7 @@ fun JunkCodeScreen(state: JunkCodeUiState, onIntent: (JunkCodeIntent) -> Unit, p
                     label = stringResource(Res.string.aar_output_path),
                     isError = state.outputValidation.isError,
                     onPickerRequest = pickOutput,
+                    picking = pickingOutput,
                     onValueChange = { onIntent(JunkCodeIntent.OutputPathChanged(it)) },
                 )
                 Spacer(Modifier.size(8.dp))
@@ -182,10 +189,15 @@ private fun AnimatedModeContent(
                     Modifier.fillMaxWidth().testTag("aar-form-scroll").verticalScroll(scrollState)
                         .padding(end = scrollbarGutter, top = 8.dp, bottom = 8.dp),
                 )
-                if (active && (scrollState.canScrollForward || scrollState.canScrollBackward)) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = active && (scrollState.canScrollForward || scrollState.canScrollBackward),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                    enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                    exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                ) {
                     VerticalScrollbar(
                         adapter = rememberScrollbarAdapter(scrollState),
-                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                        modifier = Modifier.fillMaxHeight(),
                         style = defaultScrollbarStyle().copy(
                             unhoverColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                             hoverColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
@@ -421,22 +433,40 @@ private fun GenerateFooter(state: JunkCodeUiState, compact: Boolean, onSubmit: (
     if (compact) {
         Column(footer, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutputSummary(state, Modifier.fillMaxWidth())
-            GenerateButton(onSubmit, Modifier.fillMaxWidth())
+            GenerateButton(
+                busy = state.busy,
+                onSubmit = onSubmit,
+                modifier = Modifier.fillMaxWidth(),
+                fillWidth = true,
+            )
         }
     } else {
         Row(footer, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             OutputSummary(state, Modifier.weight(1f))
-            GenerateButton(onSubmit)
+            GenerateButton(busy = state.busy, onSubmit = onSubmit)
         }
     }
 }
 
 @Composable
-private fun GenerateButton(onSubmit: () -> Unit, modifier: Modifier = Modifier) {
-    Button(onClick = onSubmit, modifier = modifier) {
-        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-        Text(stringResource(Res.string.start_generating))
+private fun GenerateButton(
+    busy: Boolean,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier,
+    fillWidth: Boolean = false,
+) {
+    ActionLoadingContent(
+        loading = busy,
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.primary,
+        indicatorColor = MaterialTheme.colorScheme.onPrimary,
+        loadingTestTag = "junk-generate-loading",
+    ) {
+        Button(onClick = onSubmit, modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier) {
+            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+            Text(stringResource(Res.string.start_generating))
+        }
     }
 }
 

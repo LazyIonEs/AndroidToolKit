@@ -26,8 +26,9 @@ fun CleanerRoute(viewModel: CleanerViewModel = koinViewModel(), useDarkTheme: Bo
             viewModel.onIntent(CleanerIntent.RefreshCapacity)
         }
     }
-    CleanerContent(viewModel, rulesViewModel, useDarkTheme, selectDirectory,
-        onOpenDirectory = { path -> scope.launch { actions.openDirectory(path) } })
+    CleanerContent(viewModel, rulesViewModel, useDarkTheme, selectDirectory::launch,
+        onOpenDirectory = { path -> scope.launch { actions.openDirectory(path) } },
+        pickingDirectory = selectDirectory.loading)
 }
 
 @Composable
@@ -40,6 +41,7 @@ internal fun CleanerContent(
     rulesWindow: @Composable (CleanerRulesUiState, () -> Unit, (Boolean) -> Unit, Int) -> Unit = { rulesState, dismiss, saved, focus ->
         CleanerRulesWindow(rulesState, rulesViewModel, useDarkTheme, focus, dismiss, saved)
     },
+    pickingDirectory: Boolean = false,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val rulesState by rulesViewModel.uiState.collectAsStateWithLifecycle()
@@ -53,7 +55,8 @@ internal fun CleanerContent(
                 if (editing) focusRequest++
                 else { rulesViewModel.open(); editing = true }
             }
-        })
+        },
+        pickingDirectory = pickingDirectory)
     if (editing) rulesWindow(rulesState, { editing = false }, { tryRun ->
         editing = false
         runAfterClose = tryRun

@@ -24,9 +24,10 @@ fun ApkInformationRoute(viewModel: ApkInformationViewModel = koinViewModel()) {
         state,
         LocalIsAppDarkTheme.current,
         viewModel::onIntent,
-        picker,
+        picker::launch,
         dragging,
-        target
+        target,
+        pickingFile = picker.loading,
     )
 }
 

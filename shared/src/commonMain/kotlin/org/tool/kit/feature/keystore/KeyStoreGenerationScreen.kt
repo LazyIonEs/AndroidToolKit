@@ -21,6 +21,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
+import org.tool.kit.feature.ui.ActionLoadingContent
 import org.tool.kit.feature.ui.FolderInput
 import org.tool.kit.feature.ui.IntInput
 import org.tool.kit.feature.ui.StringInput
@@ -53,16 +54,19 @@ fun KeyStoreGenerationScreen(
     state: KeyStoreGenerationUiState,
     onIntent: (KeyStoreGenerationIntent) -> Unit,
     onPickOutput: () -> Unit,
+    pickingOutput: Boolean = false,
 ) {
-    GenerationBox(state.form, state.validation, onIntent, onPickOutput)
+    GenerationBox(state.form, state.validation, state.busy, onIntent, onPickOutput, pickingOutput)
 }
 
 @Composable
 private fun GenerationBox(
     form: KeyStoreForm,
     validation: KeyStoreValidation,
+    busy: Boolean,
     onIntent: (KeyStoreGenerationIntent) -> Unit,
     onPickOutput: () -> Unit,
+    pickingOutput: Boolean = false,
 ) {
     Card(
         modifier = Modifier.fillMaxSize().padding(top = 20.dp, bottom = 20.dp, end = 14.dp)
@@ -76,7 +80,8 @@ private fun GenerationBox(
                     value = form.keyStorePath,
                     label = stringResource(Res.string.key_output_path),
                     isError = validation.outputPathError,
-                    onPickerRequest = onPickOutput
+                    onPickerRequest = onPickOutput,
+                    picking = pickingOutput,
                 ) { path ->
                     onIntent(KeyStoreGenerationIntent.OutputPathChanged(path))
                 }
@@ -207,7 +212,7 @@ private fun GenerationBox(
             }
             item {
                 Spacer(Modifier.size(12.dp))
-                CreateSignature { onIntent(KeyStoreGenerationIntent.Submit) }
+                CreateSignature(busy = busy) { onIntent(KeyStoreGenerationIntent.Submit) }
                 Spacer(Modifier.size(24.dp))
             }
         }
@@ -252,13 +257,20 @@ private fun KeyStoreAlisaPassword(
  * 创建签名按钮
  */
 @Composable
-private fun CreateSignature(onSubmit: () -> Unit) {
-    Button(onClick = onSubmit) {
-        Text(
-            text = stringResource(Res.string.create_key_store),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(horizontal = 48.dp)
-        )
+private fun CreateSignature(busy: Boolean = false, onSubmit: () -> Unit) {
+    ActionLoadingContent(
+        loading = busy,
+        containerColor = MaterialTheme.colorScheme.primary,
+        indicatorColor = MaterialTheme.colorScheme.onPrimary,
+        loadingTestTag = "keystore-generate-loading",
+    ) {
+        Button(onClick = onSubmit) {
+            Text(
+                text = stringResource(Res.string.create_key_store),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 48.dp)
+            )
+        }
     }
 }
 

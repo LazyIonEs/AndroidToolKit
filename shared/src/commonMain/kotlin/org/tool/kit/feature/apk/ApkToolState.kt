@@ -1,5 +1,6 @@
 package org.tool.kit.feature.apk
 
+import org.tool.kit.domain.repository.SavedSigningProfile
 import org.tool.kit.feature.signature.SignValidationState
 import org.tool.kit.feature.signature.SigningCredentialsUi
 import org.tool.kit.model.SignaturePolicy
@@ -27,13 +28,15 @@ data class ApkToolValidation(
     val iconPending: Boolean = false,
     val keyPending: Boolean = false,
     val credentials: SignValidationState = SignValidationState(),
+    val profilePending: Boolean = false,
 ) {
-    val pending get() = outputPending || iconPending || keyPending || credentials.pending
+    val pending get() = outputPending || iconPending || keyPending || credentials.pending || profilePending
 }
 
 data class ApkToolUiState(
     val form: ApkToolForm = ApkToolForm(), val validation: ApkToolValidation = ApkToolValidation(),
     val busy: Boolean = false,
+    val savedSigningProfiles: List<SavedSigningProfile> = emptyList(),
 ) {
     val storePasswordError get() = form.credentials.storePassword.isNotBlank() && form.credentials.aliases.isNullOrEmpty()
     val aliasPasswordError get() = !form.credentials.aliases.isNullOrEmpty() && form.credentials.aliasPassword.isNotBlank() && validation.credentials.aliasPasswordValid == false
@@ -50,6 +53,7 @@ sealed interface ApkToolIntent {
     data class AppNameChanged(val value: String) : ApkToolIntent
     data class EnableSignChanged(val value: Boolean) : ApkToolIntent
     data class KeyPathChanged(val value: String) : ApkToolIntent
+    data class SigningProfileSelected(val profile: SavedSigningProfile) : ApkToolIntent
     data class StorePasswordChanged(val value: String) : ApkToolIntent {
         override fun toString() = "StorePasswordChanged(redacted)"
     }

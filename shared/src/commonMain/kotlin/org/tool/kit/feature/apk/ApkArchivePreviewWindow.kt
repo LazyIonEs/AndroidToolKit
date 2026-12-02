@@ -17,7 +17,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -31,6 +35,8 @@ import com.github.panpf.zoomimage.CoilZoomAsyncImage
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.tool.kit.domain.apk.ApkArchivePreviewKind
+import org.tool.kit.feature.ui.AnimatedFadeContent
+import org.tool.kit.feature.ui.AnimatedInlineVisibility
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.apk_info_copy
 import org.tool.kit.shared.generated.resources.apk_info_file_path
@@ -101,16 +107,25 @@ internal fun ApkArchivePreviewContent(
                     )
                 }
             }
+            var lastDimensions by remember { mutableStateOf<Pair<Int, Int>?>(null) }
             if (state is ArchiveEntryPreviewState.ImageLoaded) {
-                Text(
-                    text = stringResource(
-                        Res.string.apk_info_image_dimensions,
-                        state.bitmap.width,
-                        state.bitmap.height,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                lastDimensions = state.bitmap.width to state.bitmap.height
+            }
+            AnimatedInlineVisibility(
+                visible = state is ArchiveEntryPreviewState.ImageLoaded,
+                label = "archive-image-dimensions",
+            ) {
+                lastDimensions?.let { (width, height) ->
+                    Text(
+                        text = stringResource(
+                            Res.string.apk_info_image_dimensions,
+                            width,
+                            height,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             ApkCopyButton(
                 label = stringResource(Res.string.apk_info_copy, stringResource(Res.string.apk_info_file_path)),
@@ -120,49 +135,59 @@ internal fun ApkArchivePreviewContent(
         }
         HorizontalDivider()
         Box(Modifier.weight(1f).fillMaxWidth().testTag("apk-archive-preview-content")) {
-            when (state) {
-                ArchiveEntryPreviewState.Idle -> Unit
-                is ArchiveEntryPreviewState.Loading -> {
-                    Column(
-                        Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator()
-                        Text(
-                            stringResource(Res.string.apk_info_file_preview_loading),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            AnimatedFadeContent(
+                targetState = state,
+                modifier = Modifier.fillMaxSize(),
+                contentKey = { it::class },
+                contentAlignment = Alignment.Center,
+                label = "archive-preview-state",
+            ) { currentState ->
+                when (currentState) {
+                    ArchiveEntryPreviewState.Idle -> Unit
+                    is ArchiveEntryPreviewState.Loading -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CircularProgressIndicator()
+                                Text(
+                                    stringResource(Res.string.apk_info_file_preview_loading),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    is ArchiveEntryPreviewState.Unavailable -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                stringResource(Res.string.apk_info_file_preview_unavailable),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    is ArchiveEntryPreviewState.XmlLoaded -> {
+                        ApkManifestPreviewContent(
+                            state = ManifestPreviewState.Loaded(currentState.xml),
+                            dark = dark,
+                            onCopy = onCopy,
                         )
                     }
-                }
 
-                is ArchiveEntryPreviewState.Unavailable -> {
-                    Text(
-                        stringResource(Res.string.apk_info_file_preview_unavailable),
-                        Modifier.align(Alignment.Center),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                is ArchiveEntryPreviewState.XmlLoaded -> {
-                    ApkManifestPreviewContent(
-                        state = ManifestPreviewState.Loaded(state.xml),
-                        dark = dark,
-                        onCopy = onCopy,
-                    )
-                }
-
-                is ArchiveEntryPreviewState.ImageLoaded -> {
-                    Box(
-                        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow),
-                    ) {
-                        CoilZoomAsyncImage(
-                            model = getImageRequest(state.bitmap),
-                            contentDescription = state.entryPath,
-                            modifier = Modifier.fillMaxSize().testTag("apk-archive-image-preview"),
-                        )
+                    is ArchiveEntryPreviewState.ImageLoaded -> {
+                        Box(
+                            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow),
+                        ) {
+                            CoilZoomAsyncImage(
+                                model = getImageRequest(currentState.bitmap),
+                                contentDescription = currentState.entryPath,
+                                modifier = Modifier.fillMaxSize().testTag("apk-archive-image-preview"),
+                            )
+                        }
                     }
                 }
             }

@@ -270,7 +270,7 @@ class JunkCodeUiTest {
             onNodeWithText("生成 DTO 文本适配方法").assertDoesNotExist()
             generate.assertIsDisplayed().performClick()
             waitUntil(timeoutMillis = 10_000) { vm.uiState.value.busy && requests.size == 1 }
-            onAllNodesWithContentDescription("Lottie animation").onFirst().assertExists()
+            onNodeWithTag("junk-generate-loading").assertIsDisplayed()
             val request = requests.single()
             assertEquals(JunkConfiguration.SingleBySize("org.fixture.ui.part.one", JunkAarSizeRange(17_600_000, 22_500_000), "fixture_"),
                 request.configuration)
