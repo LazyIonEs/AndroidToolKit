@@ -67,6 +67,7 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -443,6 +444,14 @@ private fun ClearBuildList(
     onOpenDirectory: (String) -> Unit, bottomContentPadding: Dp
 ) {
     val listState = rememberLazyListState()
+    var lastSort by remember { mutableStateOf(state.sort) }
+    if (lastSort != state.sort) {
+        SideEffect {
+            lastSort = state.sort
+            // Reset scroll anchor before layout so reordering from the top keeps animations active and avoids jumping.
+            listState.requestScrollToItem(0)
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize().testTag("cleaner-results-list"), state = listState,
@@ -458,7 +467,8 @@ private fun ClearBuildList(
                     item,
                     state.phase != CleanerPhase.Deleting,
                     onIntent,
-                    onOpenDirectory
+                    onOpenDirectory,
+                    modifier = Modifier.animateItem()
                 )
             }
         }
@@ -479,7 +489,8 @@ private fun CleanerResultRow(
     item: CleanerItemUi,
     editable: Boolean,
     onIntent: (CleanerIntent) -> Unit,
-    onOpenDirectory: (String) -> Unit
+    onOpenDirectory: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var details by rememberSaveable(item.id) { mutableStateOf(false) }
     val names = item.snapshot?.request?.rules?.filter { it.id in item.snapshot.matchedRuleIds }
@@ -494,7 +505,7 @@ private fun CleanerResultRow(
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = if (item.checked) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().testTag("cleaner-result-${item.id}"),
+        modifier = modifier.fillMaxWidth().testTag("cleaner-result-${item.id}"),
         onClick = { details = !details }) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
