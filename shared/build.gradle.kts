@@ -12,18 +12,18 @@ plugins {
 }
 
 // Build properties
-val kitVersion: String by project
-val kitPackageName: String by project
-val kitDescription: String by project
-val kitCopyright: String by project
-val kitVendor: String by project
-val kitLicenseFile: String by project
+val kitVersion = providers.gradleProperty("kitVersion").get()
+val kitPackageName = providers.gradleProperty("kitPackageName").get()
+val kitDescription = providers.gradleProperty("kitDescription").get()
+val kitCopyright = providers.gradleProperty("kitCopyright").get()
+val kitVendor = providers.gradleProperty("kitVendor").get()
+val kitLicenseFile = providers.gradleProperty("kitLicenseFile").get()
 
 // Rust configuration
 val linuxArmTarget = "aarch64-unknown-linux-gnu"
 val linuxX64Target = "x86_64-unknown-linux-gnu"
-val useCross = (properties.getOrDefault("useCross", "false") as String).toBoolean()
-val isLinuxAarch64 = (properties.getOrDefault("isLinuxAarch64", "false") as String).toBoolean()
+val useCross = providers.gradleProperty("useCross").map(String::toBoolean).getOrElse(false)
+val isLinuxAarch64 = providers.gradleProperty("isLinuxAarch64").map(String::toBoolean).getOrElse(false)
 
 // Generated source paths
 val rustGeneratedSource =
