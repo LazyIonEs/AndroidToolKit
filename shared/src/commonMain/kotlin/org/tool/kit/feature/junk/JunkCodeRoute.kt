@@ -2,7 +2,6 @@ package org.tool.kit.feature.junk
 
 import androidx.compose.runtime.*
 import org.koin.compose.viewmodel.koinViewModel
-import org.tool.kit.feature.ui.FeaturePage
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.tool.kit.feature.ui.rememberDirectoryPickerRequest
 
@@ -12,7 +11,5 @@ fun JunkCodeRoute(viewModel: JunkCodeViewModel = koinViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(viewModel) { viewModel.onIntent(JunkCodeIntent.Refresh) }
     val pickOutput = rememberDirectoryPickerRequest { viewModel.onIntent(JunkCodeIntent.OutputPathChanged(it)) }
-    FeaturePage(busy = state.busy) {
-        JunkCodeScreen(state, viewModel::onIntent, pickOutput)
-    }
+    JunkCodeScreen(state, viewModel::onIntent, pickOutput::launch, pickingOutput = pickOutput.loading)
 }

@@ -3,12 +3,8 @@ package org.tool.kit.data.source.update
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
-import io.ktor.client.engine.apache5.Apache5
-import io.ktor.client.plugins.HttpRequestRetry
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.plugins.logging.LogLevel
-import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.plugins.onDownload
+import io.ktor.client.plugins.retry
 import io.ktor.client.request.get
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.HttpResponse
@@ -17,59 +13,48 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import io.ktor.http.headers
-import io.ktor.serialization.kotlinx.json.json
 import io.ktor.util.cio.writeChannel
 import io.ktor.utils.io.copyAndClose
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import org.apache.hc.core5.http.ConnectionClosedException
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.check_update_remaining_tips
 import org.tool.kit.shared.generated.resources.network_connection_error
 import org.tool.kit.shared.generated.resources.network_error
 import java.io.File
-import java.net.ProxySelector
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
 
 
-private val logger = KotlinLogging.logger("Utils")
+private val logger = KotlinLogging.logger("UpdateTransport")
 
 private const val TIME_TO_TRIGGER_PROGRESS = 50
 
 /**
- * 下载更新包到目标文件，进度回调按至少 50 毫秒的间隔节流。
- * 普通下载错误会删除目标文件；取消继续传播，并始终关闭 HTTP 客户端。
- * 总长度未知时进度总量为 0，由页面显示不确定进度。
+ * Downloads the update package to [destFile] using the shared [client], throttling progress callbacks
+ * to at least 50 ms intervals. Deletes [destFile] on ordinary failures and rethrows cancellations.
+ * Total length falls back to 0 when unknown so the UI displays indeterminate progress.
  */
 @OptIn(ExperimentalTime::class)
 internal suspend fun downloadUpdateFile(
     io: kotlinx.coroutines.CoroutineDispatcher,
+    client: HttpClient,
     url: String,
     destFile: File,
     onProgress: suspend (downloaded: Long, total: Long) -> Unit
 ) = withContext(io) {
-    logger.info { "downloadFile 开始下载, url: $url, destFile: $destFile" }
+    logger.info { "开始下载更新包: url=$url, destFile=$destFile" }
     destFile.parentFile?.let { parent ->
         if (!parent.exists()) parent.mkdirs()
     }
     if (destFile.exists()) destFile.delete()
 
-    val client = HttpClient(Apache5) {
-        install(Logging) {
-            level = LogLevel.INFO
-        }
-        engine {
-            customizeClient {
-                setProxySelector(ProxySelector.getDefault())
-            }
-        }
-    }
-
+    val startNanos = System.nanoTime()
     var lastProgressTime = 0L
     try {
         client.prepareGet(url) {
+            retry { noRetry() }
             onDownload { bytesSentTotal: Long, contentLength: Long? ->
                 val currentTime = Clock.System.now().toEpochMilliseconds()
                 if (currentTime - lastProgressTime >= TIME_TO_TRIGGER_PROGRESS) {
@@ -80,53 +65,33 @@ internal suspend fun downloadUpdateFile(
         }.execute { response ->
             response.bodyAsChannel().copyAndClose(destFile.writeChannel())
         }
+        val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000
+        logger.info { "更新包下载完成: destFile=$destFile, bytes=${destFile.length()}, elapsedMs=$elapsedMs" }
         DownloadResult(true, null, null)
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        logger.info { "更新包下载已取消: url=$url, destFile=$destFile" }
         throw cancelled
     } catch (e: ConnectionClosedException) {
-        logger.error(e) { "downloadFile 下载异常, 异常信息: ${e.message}" }
+        logger.error(e) { "更新包下载连接中断: url=$url, destFile=$destFile" }
         destFile.delete()
         DownloadResult(false, Res.string.network_connection_error, destFile)
     } catch (e: Exception) {
-        logger.error(e) { "downloadFile 下载异常, 异常信息: ${e.message}" }
+        logger.error(e) { "更新包下载异常: url=$url, destFile=$destFile" }
         destFile.delete()
         DownloadResult(false, Res.string.network_error, null)
-    } finally {
-        client.close()
     }
 }
 
 /**
- * 请求 GitHub 最新发布，识别额度耗尽并区分连接中断与其他网络错误。
- * 客户端仅属于本次请求，在成功、失败或取消后关闭。
+ * Requests the latest GitHub release using the shared [client], detects rate-limit exhaustion,
+ * and distinguishes closed connections from other network errors.
  */
-internal suspend fun checkUpdateTransport(io: kotlinx.coroutines.CoroutineDispatcher, url: String = "https://api.github.com/repos/LazyIonEs/AndroidToolKit/releases/latest") = withContext(io) {
-    logger.info { "checkUpdate 开始检查更新" }
-    val client = HttpClient(Apache5) {
-        install(HttpRequestRetry) {
-            retryOnServerErrors(maxRetries = 1)
-            exponentialDelay()
-        }
-        install(Logging) {
-            level = LogLevel.ALL
-        }
-        install(ContentNegotiation) {
-            json(Json {
-                ignoreUnknownKeys = true
-                encodeDefaults = true
-                isLenient = true
-                allowSpecialFloatingPointValues = true
-                allowStructuredMapKeys = true
-                prettyPrint = false
-                useArrayPolymorphism = false
-            })
-        }
-        engine {
-            customizeClient {
-                setProxySelector(ProxySelector.getDefault())
-            }
-        }
-    }
+internal suspend fun checkUpdateTransport(
+    io: kotlinx.coroutines.CoroutineDispatcher,
+    client: HttpClient,
+    url: String = "https://api.github.com/repos/LazyIonEs/AndroidToolKit/releases/latest"
+) = withContext(io) {
+    logger.info { "开始检查应用更新: url=$url" }
     try {
         val response: HttpResponse = client.get(url) {
             contentType(ContentType.Application.Json)
@@ -137,21 +102,21 @@ internal suspend fun checkUpdateTransport(io: kotlinx.coroutines.CoroutineDispat
         }
         val remaining = response.headers["x-ratelimit-remaining"]
         if (remaining == "0") {
+            logger.warn { "检查应用更新触发 GitHub API 限流: remaining=$remaining" }
             GithubRestResult(false, Res.string.check_update_remaining_tips, null)
         } else {
             val result: GithubRestLatestResult = response.body()
+            logger.info { "检查应用更新响应成功: tagName=${result.tagName}, assetCount=${result.assets.size}" }
             GithubRestResult(true, null, result)
         }
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
     } catch (e: ConnectionClosedException) {
-        logger.error(e) { "checkUpdate 检查更新异常, 异常信息: ${e.message}" }
+        logger.error(e) { "检查应用更新连接中断" }
         GithubRestResult(false, Res.string.network_connection_error, null)
     } catch (e: Exception) {
-        logger.error(e) { "checkUpdate 检查更新异常, 异常信息: ${e.message}" }
+        logger.error(e) { "检查应用更新异常" }
         GithubRestResult(false, Res.string.network_error, null)
-    } finally {
-        client.close()
     }
 }
 

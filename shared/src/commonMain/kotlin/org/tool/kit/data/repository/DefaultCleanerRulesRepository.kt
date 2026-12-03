@@ -2,16 +2,19 @@ package org.tool.kit.data.repository
 
 import com.russhwolf.settings.ExperimentalSettingsApi
 import com.russhwolf.settings.coroutines.FlowSettings
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import org.tool.kit.domain.cleaner.*
 import org.tool.kit.domain.repository.*
+
+private val logger = KotlinLogging.logger("CleanerRules")
 
 @OptIn(ExperimentalSettingsApi::class)
 class DefaultCleanerRulesRepository(private val settings: FlowSettings) : CleanerRulesRepository {
@@ -34,8 +37,12 @@ class DefaultCleanerRulesRepository(private val settings: FlowSettings) : Cleane
                     json.decodeFromString<CleanerRuleConfig>(raw).also { check(validateCleanerRules(it).valid) }
                 }
                 CleanerRuleConfigSnapshot(config.normalized(), ready = true)
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { CleanerRuleConfigSnapshot(ready = true, recovered = true, unsupportedVersion = unsupported) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                logger.warn(error) { "清理规则配置加载异常，已回退默认配置: unsupportedVersion=$unsupported" }
+                CleanerRuleConfigSnapshot(ready = true, recovered = true, unsupportedVersion = unsupported)
+            }
         }
         state.value
     }
@@ -43,17 +50,24 @@ class DefaultCleanerRulesRepository(private val settings: FlowSettings) : Cleane
     override suspend fun save(config: CleanerRuleConfig) {
         awaitReady()
         check(operation.compareAndSet("idle", "saving")) { "Cleaner is busy" }
-        try { mutex.withLock {
-            check(!state.value.unsupportedVersion) { "Unsupported schema version" }
-            check(config.revision == state.value.config.revision) { "Stale draft" }
-            val normalized = config.normalized()
-            require(validateCleanerRules(normalized).valid)
-            val committed = normalized.copy(revision = state.value.config.revision + 1)
-            withContext(NonCancellable) {
-                settings.putString(KEY, json.encodeToString(committed))
-                mutableState.value = CleanerRuleConfigSnapshot(committed, ready = true)
+        try {
+            mutex.withLock {
+                check(!state.value.unsupportedVersion) { "Unsupported schema version" }
+                check(config.revision == state.value.config.revision) { "Stale draft" }
+                val normalized = config.normalized()
+                require(validateCleanerRules(normalized).valid)
+                val committed = normalized.copy(revision = state.value.config.revision + 1)
+                withContext(NonCancellable) {
+                    settings.putString(KEY, json.encodeToString(committed))
+                    mutableState.value = CleanerRuleConfigSnapshot(committed, ready = true)
+                }
+                logger.info {
+                    "保存清理规则成功: revision=${committed.revision}, ruleCount=${committed.rules.size}, whitelistCount=${committed.whitelist.size}, maxDepth=${committed.maxDepth}"
+                }
             }
-        } } finally { operation.value = "idle" }
+        } finally {
+            operation.value = "idle"
+        }
     }
 
     override fun beginDeletion() = operation.compareAndSet("idle", "deleting")

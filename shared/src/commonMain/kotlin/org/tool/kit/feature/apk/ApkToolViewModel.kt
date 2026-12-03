@@ -2,6 +2,7 @@ package org.tool.kit.feature.apk
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
@@ -21,8 +22,11 @@ import org.tool.kit.domain.apk.BuildApkOutcome
 import org.tool.kit.domain.apk.BuildApkRequest
 import org.tool.kit.domain.preferences.PreferencesRepository
 import org.tool.kit.domain.repository.KeyStoreRepository
+import org.tool.kit.domain.repository.SavedSigningProfile
+import org.tool.kit.domain.repository.SigningProfileRepository
 import org.tool.kit.domain.repository.StorageRepository
 import org.tool.kit.domain.signing.ApkSigningPolicy
+import org.tool.kit.domain.signing.SignApkOutcome
 import org.tool.kit.domain.signing.SignApkRequest
 import org.tool.kit.domain.signing.SigningCredentials
 import org.tool.kit.domain.usecase.BuildApkUseCase
@@ -30,16 +34,21 @@ import org.tool.kit.feature.app.AppEffectSink
 import org.tool.kit.feature.app.SnackbarAction
 import org.tool.kit.feature.app.SnackbarMessage
 import org.tool.kit.feature.app.UiMessage
+import org.tool.kit.feature.signature.SigningCredentialsUi
 import org.tool.kit.feature.signature.SigningCredentialsValidation
 import org.tool.kit.shared.generated.resources.Res
+import org.tool.kit.shared.generated.resources.apk_signed_profile_save_failed
 import org.tool.kit.shared.generated.resources.build_end
 import org.tool.kit.shared.generated.resources.build_failure
 import org.tool.kit.shared.generated.resources.check_empty
 import org.tool.kit.shared.generated.resources.check_error
 import org.tool.kit.shared.generated.resources.jump
+import org.tool.kit.shared.generated.resources.signing_profile_load_failed
 import org.tool.kit.utils.formatFileSize
 import org.tool.kit.utils.isImage
 import org.tool.kit.utils.isKey
+
+private val logger = KotlinLogging.logger("ApkTool")
 
 /** 管理 APK 构建表单和可选签名，路径校验与构建任务分别维护生命周期。 */
 class ApkToolViewModel(
@@ -49,6 +58,7 @@ class ApkToolViewModel(
     keyStores: KeyStoreRepository,
     private val effects: AppEffectSink,
     private val huaweiPresetPath: String,
+    private val signingProfiles: SigningProfileRepository,
 ) : ViewModel() {
     private val initial = preferences.state.value
     private val _uiState =
@@ -59,6 +69,8 @@ class ApkToolViewModel(
     private val outputRequest = LatestRequest(viewModelScope)
     private val iconRequest = LatestRequest(viewModelScope)
     private val keyRequest = LatestRequest(viewModelScope)
+    private val profileListRequest = LatestRequest(viewModelScope)
+    private val profileSelection = LatestRequest(viewModelScope)
     private var outputVersion = initial.takeIf { it.ready }?.outputPathVersion
 
     // 标识本页面接受的操作；关闭或替换操作后，旧任务不能再发布结果。
@@ -91,6 +103,7 @@ class ApkToolViewModel(
         addCloseable {
             operationId++
             outputRequest.cancel(); iconRequest.cancel(); keyRequest.cancel()
+            profileListRequest.cancel(); profileSelection.cancel()
             _uiState.update { it.copy(busy = false) }
         }
     }
@@ -103,7 +116,22 @@ class ApkToolViewModel(
             }
 
             ApkToolIntent.Refresh -> {
-                refreshPaths(); credentials.refreshAliasPassword(_uiState.value.form.credentials); return
+                refreshPaths()
+                refreshSigningProfiles()
+                credentials.refreshAliasPassword(_uiState.value.form.credentials)
+                return
+            }
+
+            is ApkToolIntent.SigningProfileSelected -> {
+                selectSigningProfile(intent.profile)
+                return
+            }
+
+            is ApkToolIntent.EnableSignChanged, is ApkToolIntent.KeyPathChanged,
+            is ApkToolIntent.StorePasswordChanged, is ApkToolIntent.AliasChanged,
+            is ApkToolIntent.AliasPasswordChanged -> {
+                profileSelection.cancel()
+                validation { it.copy(profilePending = false) }
             }
 
             is ApkToolIntent.FilesDropped -> {
@@ -134,6 +162,59 @@ class ApkToolViewModel(
 
     private fun validation(update: (ApkToolValidation) -> ApkToolValidation) {
         _uiState.update { it.copy(validation = update(it.validation)) }
+    }
+
+    private fun refreshSigningProfiles() {
+        profileListRequest.launch(block = { tryProfileOperation { signingProfiles.list() } }) { profiles ->
+            if (profiles != null) _uiState.update { it.copy(savedSigningProfiles = profiles) }
+            else notify(UiMessage.Resource(Res.string.signing_profile_load_failed))
+        }
+    }
+
+    private fun selectSigningProfile(profile: SavedSigningProfile) {
+        validation { it.copy(profilePending = true) }
+        profileSelection.launch(block = { tryProfileOperation { signingProfiles.load(profile) } }) { saved ->
+            validation { it.copy(profilePending = false) }
+            if (saved == null) {
+                notify(UiMessage.Resource(Res.string.signing_profile_load_failed))
+                return@launch
+            }
+            val restored = SigningCredentialsUi(
+                path = saved.path,
+                storePassword = saved.storePassword,
+                aliasPassword = saved.aliasPassword,
+            )
+            setForm(_uiState.value.form.copy(credentials = restored))
+            validateKey()
+            credentials.passwordChanged(restored) { aliases ->
+                val form = _uiState.value.form
+                val index = aliases?.indexOf(profile.alias) ?: -1
+                val currentPassword = form.credentials.aliasPassword
+                setForm(form.copy(credentials = form.credentials.copy(
+                    aliases = aliases?.toList(),
+                    aliasIndex = index,
+                    aliasPassword = if (index < 0 && currentPassword == saved.aliasPassword) "" else currentPassword,
+                )))
+            }
+        }
+    }
+
+    private suspend fun <T> tryProfileOperation(operation: suspend () -> T): T? = try {
+        operation()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        // Never log credentials or exception details from profile store.
+        logger.warn { "签名配置操作失败 (${error.javaClass.simpleName})" }
+        null
+    }
+
+    private suspend fun saveSigningProfile(credentials: SigningCredentials): Boolean {
+        val profiles = tryProfileOperation { signingProfiles.save(credentials) } ?: return false
+        currentCoroutineContext().ensureActive()
+        profileListRequest.cancel()
+        _uiState.update { it.copy(savedSigningProfiles = profiles) }
+        return true
     }
 
     /** 重新校验输出、图标和密钥路径，以反映页面停留期间的外部文件变化。 */
@@ -180,7 +261,7 @@ class ApkToolViewModel(
         // Check submission fields in order. Completed key/password errors
         // are displayed inline but optional-signing failure still belongs to the build outcome.
         if (validation.outputError || validation.iconError || validation.outputPending || validation.iconPending ||
-            (form.enableSign && (validation.keyPending || credentials.state.value.pending))
+            (form.enableSign && (validation.keyPending || validation.profilePending || credentials.state.value.pending))
         ) {
             notify(UiMessage.Resource(Res.string.check_error)); return
         }
@@ -217,26 +298,49 @@ class ApkToolViewModel(
                 currentCoroutineContext().ensureActive()
                 if (id != operationId) return@launch
                 val message = when (result) {
-                    is BuildApkOutcome.Success -> SnackbarMessage(
-                        UiMessage.Text(
-                            getString(
-                                Res.string.build_end,
-                                result.sizeBytes.formatFileSize()
+                    is BuildApkOutcome.Success -> {
+                        logger.info {
+                            "APK 构建流程完成: outputPath=${result.outputPath}, sizeBytes=${result.sizeBytes}, signed=${result.signing != null}, signingOutcome=${result.signing?.let { it::class.simpleName } ?: "none"}"
+                        }
+                        val signedCredentials = request.signing?.credentials?.takeIf {
+                            settings.saveSigningProfiles &&
+                                result.signing is SignApkOutcome.Success &&
+                                result.signing.outputExists &&
+                                it.path.isNotBlank() &&
+                                !it.alias.isNullOrBlank()
+                        }
+                        val uiMessage = if (signedCredentials != null && !saveSigningProfile(signedCredentials)) {
+                            UiMessage.Resource(Res.string.apk_signed_profile_save_failed)
+                        } else {
+                            UiMessage.Text(
+                                getString(
+                                    Res.string.build_end,
+                                    result.sizeBytes.formatFileSize()
+                                )
                             )
-                        ),
-                        actionLabel = getString(Res.string.jump), withDismissAction = true,
-                        action = SnackbarAction.OpenDirectory(result.outputPath)
-                    )
+                        }
+                        SnackbarMessage(
+                            uiMessage,
+                            actionLabel = getString(Res.string.jump),
+                            withDismissAction = true,
+                            action = SnackbarAction.OpenDirectory(result.outputPath)
+                        )
+                    }
 
-                    is BuildApkOutcome.Failure -> SnackbarMessage(
-                        result.message?.let(UiMessage::Text)
-                            ?: UiMessage.Resource(Res.string.build_failure)
-                    )
+                    is BuildApkOutcome.Failure -> {
+                        logger.warn { "APK 构建流程失败: packageName=${request.packageName}, reason=${result.message ?: "unknown"}" }
+                        SnackbarMessage(
+                            result.message?.let(UiMessage::Text)
+                                ?: UiMessage.Resource(Res.string.build_failure)
+                        )
+                    }
                 }
-                effects.send("apk-tool", message, id)
+                currentCoroutineContext().ensureActive()
+                if (id == operationId) effects.send("apk-tool", message, id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                logger.error(error) { "APK 构建任务异常: packageName=${request.packageName}" }
                 currentCoroutineContext().ensureActive()
                 if (id == operationId) effects.send(
                     "apk-tool", SnackbarMessage(

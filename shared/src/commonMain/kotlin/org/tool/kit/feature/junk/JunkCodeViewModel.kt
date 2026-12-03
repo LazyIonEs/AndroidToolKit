@@ -3,6 +3,7 @@ package org.tool.kit.feature.junk
 import androidx.compose.material3.SnackbarDuration
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.jetbrains.compose.resources.getString
@@ -13,7 +14,8 @@ import org.tool.kit.domain.usecase.*
 import org.tool.kit.feature.app.*
 import org.tool.kit.model.JunkMode
 import org.tool.kit.shared.generated.resources.*
-import org.tool.kit.utils.formatFileSize
+
+private val logger = KotlinLogging.logger("JunkCode")
 
 /** 管理单个与批量 AAR 草稿，随字段变化计算体积估计，提交时固定所选模式的参数。 */
 class JunkCodeViewModel(
@@ -38,8 +40,7 @@ class JunkCodeViewModel(
         output.validate(initial.userData.defaultOutputPath)
         viewModelScope.launch {
             preferences.state.filter { it.ready }.collect { snapshot ->
-                val mode = JunkMode.valueOf(snapshot.junkMode.name)
-                if (_uiState.value.mode != mode) setState(_uiState.value.copy(mode = mode))
+                setMode(JunkMode.valueOf(snapshot.junkMode.name))
                 if (snapshot.outputPathVersion != outputVersion) {
                     outputVersion = snapshot.outputPathVersion
                     onIntent(JunkCodeIntent.OutputPathChanged(snapshot.userData.defaultOutputPath))
@@ -58,12 +59,15 @@ class JunkCodeViewModel(
             JunkCodeIntent.RandomPrefix -> onIntent(JunkCodeIntent.ResPrefixChanged(tokens.generate(2, 6) + "_"))
             is JunkCodeIntent.ModeChanged -> {
                 preferences.change(PreferenceChange.JunkModeChanged(JunkPreference.valueOf(intent.value.name)))
-                setState(_uiState.value.copy(mode = intent.value))
+                setMode(intent.value)
             }
             is JunkCodeIntent.OutputPathChanged -> {
                 setState(_uiState.value.copy(outputPath = intent.value))
                 output.validate(intent.value)
             }
+            is JunkCodeIntent.MinimumSizeChanged, is JunkCodeIntent.MaximumSizeChanged,
+            is JunkCodeIntent.SizeRangeChanged, JunkCodeIntent.SizeEditingFinished ->
+                setState(JunkFormReducer.size(_uiState.value, intent))
             else -> {
                 val state = _uiState.value
                 setState(state.copy(single = JunkFormReducer.single(state.single, intent), multi = JunkFormReducer.multi(state.multi, intent)))
@@ -71,18 +75,32 @@ class JunkCodeViewModel(
         }
     }
 
-    /** 根据当前模式的数量配置重新生成大小提示，不启动实际文件生成。 */
+    /** 批量模式显示按份数计算的总大小范围。 */
     private fun withEstimate(state: JunkCodeUiState): JunkCodeUiState {
-        val size = estimate(state.configuration())
-        val text = size.minimum.formatFileSize(scale = 1) + (size.maximum?.let { " ~ ${it.formatFileSize(scale = 1)}" } ?: "")
+        val config = state.configuration()
+        val text = if (config is JunkConfiguration.MultiBySize && config.aarCount > 0) {
+            val size = estimate(config)
+            val minimum = size.minimum.formatRoundedAarMegabytes(groupThousands = true)
+            val maximum = checkNotNull(size.maximum).formatRoundedAarMegabytes(groupThousands = true)
+            "$minimum–$maximum MB"
+        } else ""
         return state.copy(estimatedSize = text)
     }
     private fun setState(state: JunkCodeUiState) { _uiState.value = withEstimate(state) }
 
+    private fun setMode(mode: JunkMode) {
+        val current = _uiState.value
+        if (current.mode != mode) {
+            setState(JunkFormReducer.size(current, JunkCodeIntent.SizeEditingFinished).copy(mode = mode))
+        }
+    }
+
     /** 从校验所有者读取最新路径状态，并捕获当前模式配置，避免流收集延迟放行无效路径。 */
     private fun submit() {
-        val state = _uiState.value
-        if (state.busy) return
+        val current = _uiState.value
+        if (current.busy) return
+        val state = JunkFormReducer.size(current, JunkCodeIntent.SizeEditingFinished)
+        if (state != current) setState(state)
         // Read the validation owner synchronously: a just-edited path may not have reached the UI collector yet.
         val check = output.state.value
         val invalid = when {
@@ -94,7 +112,15 @@ class JunkCodeViewModel(
             viewModelScope.launch { effects.send("junk-code", SnackbarMessage(UiMessage.Resource(invalid))) }
             return
         }
-        val request = GenerateJunkCodeRequest(state.outputPath, state.configuration())
+        val configuration = state.configuration()
+        if (configuration == null) {
+            viewModelScope.launch {
+                val message = getString(Res.string.aar_size_range_invalid, *state.mode.sizeRangeMessageArgs())
+                effects.send("junk-code", SnackbarMessage(UiMessage.Text(message)))
+            }
+            return
+        }
+        val request = GenerateJunkCodeRequest(state.outputPath, configuration, strategy = JunkGenerationStrategy())
         val id = ++operationId
         _uiState.update { it.copy(busy = true) }
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -104,12 +130,27 @@ class JunkCodeViewModel(
                 if (id != operationId) return@launch
                 val message = when (outcome) {
                     is GenerateJunkCodeOutcome.Success -> SnackbarMessage(
-                        UiMessage.Text(getString(Res.string.build_end, outcome.result.totalBytes.formatFileSize())),
+                        UiMessage.Text(getString(Res.string.build_end, outcome.result.totalBytes.formatRoundedAarSize())),
                         actionLabel = getString(Res.string.jump), withDismissAction = true, duration = SnackbarDuration.Short,
                         action = SnackbarAction.OpenDirectory(outcome.result.outputPath))
-                    is GenerateJunkCodeOutcome.Failure -> SnackbarMessage(outcome.message?.let(UiMessage::Text) ?: UiMessage.Resource(Res.string.build_failure))
+                    is GenerateJunkCodeOutcome.Failure -> {
+                        logger.warn { "垃圾代码生成失败: outputPath=${request.outputPath}, reason=${outcome.message ?: "unknown"}" }
+                        SnackbarMessage(outcome.message?.let(UiMessage::Text) ?: UiMessage.Resource(Res.string.build_failure))
+                    }
                 }
                 effects.send("junk-code", message, id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                logger.error(error) { "垃圾代码生成任务异常: outputPath=${request.outputPath}" }
+                currentCoroutineContext().ensureActive()
+                if (id == operationId) {
+                    effects.send(
+                        "junk-code",
+                        SnackbarMessage(error.message?.let(UiMessage::Text) ?: UiMessage.Resource(Res.string.build_failure)),
+                        id,
+                    )
+                }
             } finally { if (id == operationId) _uiState.update { it.copy(busy = false) } }
         }
     }

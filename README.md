@@ -8,8 +8,8 @@
 <a href="https://github.com/LazyIonEs/AndroidToolKit/actions"><img src="https://img.shields.io/github/actions/workflow/status/LazyIonEs/AndroidToolKit/build-release.yml"/></a>
 <a href="https://github.com/LazyIonEs/AndroidToolKit/releases/latest"><img src="https://img.shields.io/github/downloads/LazyIonEs/AndroidToolKit/total?color=orange"/></a>
 <a href="https://github.com/LazyIonEs/AndroidToolKit/releases/latest"><img src="https://img.shields.io/github/v/release/LazyIonEs/AndroidToolKit"/></a>
-<a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/kotlin-2.4.20-7a54f6"/></a>
-<a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/rust-1.98.1-black"/></a>
+<a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/kotlin-2.4.21-7a54f6"/></a>
+<a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/rust-1.100.1-black"/></a>
 </p>
 
 
@@ -152,7 +152,7 @@ Windows 安装时如遇权限问题，可尝试以管理员身份运行安装程
 | 硬件 | 开发建议使用 16 GB 或以上内存、SSD，并为 Gradle / Cargo 缓存和打包产物预留数十 GB 空间；这是建议配置，未经最低配置测试 |
 | JDK | **JDK 21**，将 `JAVA_HOME` 指向 JDK 安装目录，并将其 `bin` 加入 `PATH`；IDE 的 Gradle JVM 也设为 21。发布工作流使用 JetBrains JDK 21 |
 | Rust | 安装稳定版 Rust 工具链，确保 `cargo`、`rustc` 可用；项目未固定 Rust 工具链版本，最低版本取决于 Cargo 解析的依赖 |
-| Gradle | 使用仓库自带的 Wrapper，当前版本为 **9.5.1**，无需单独安装 Gradle |
+| Gradle | 使用仓库自带的 Wrapper，当前版本为 **9.9.3**，无需单独安装 Gradle |
 | Kotlin / Compose | 当前构建使用 Kotlin **2.4.20**、Compose Multiplatform 插件 **1.12.1**，由 Gradle 自动下载 |
 | 其他 | Git、对应平台的原生编译工具，以及能访问 Gradle、Maven 和 Cargo 依赖仓库的网络 |
 

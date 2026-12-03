@@ -18,9 +18,12 @@ import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedToggleButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -40,17 +43,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
+import org.tool.kit.feature.ui.ActionLoadingContent
+import org.tool.kit.feature.ui.AnimatedFadeContent
+import org.tool.kit.feature.ui.AnimatedSectionVisibility
 import org.tool.kit.feature.ui.FileInput
 import org.tool.kit.feature.ui.FolderInput
+import org.tool.kit.feature.ui.FormDropBanner
+import org.tool.kit.feature.ui.FormDropTargetField
 import org.tool.kit.feature.ui.PasswordInput
 import org.tool.kit.feature.ui.StringInput
-import org.tool.kit.feature.ui.UploadAnimate
+import org.tool.kit.feature.ui.formDropCardHighlight
 import org.tool.kit.model.SignaturePolicy
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.apk_file
+import org.tool.kit.shared.generated.resources.drop_field_auto_fill
+import org.tool.kit.shared.generated.resources.drop_signing_subtitle
+import org.tool.kit.shared.generated.resources.drop_signing_title
 import org.tool.kit.shared.generated.resources.key_alias
 import org.tool.kit.shared.generated.resources.key_password
-import org.tool.kit.shared.generated.resources.key_store_file
 import org.tool.kit.shared.generated.resources.key_store_password
 import org.tool.kit.shared.generated.resources.output_file_prefix
 import org.tool.kit.shared.generated.resources.output_path
@@ -67,21 +77,44 @@ import org.tool.kit.shared.generated.resources.v4_signature_output_file_name
 @Composable
 fun ApkSigningScreen(state: ApkSigningUiState, presets: List<SigningPreset>, onIntent: (ApkSigningIntent) -> Unit,
     pickApk: () -> Unit, pickOutput: () -> Unit, pickKey: () -> Unit,
-    dragging: Boolean, target: androidx.compose.ui.draganddrop.DragAndDropTarget) {
-    SignatureCard(state, presets, onIntent, pickApk, pickOutput, pickKey)
-    SignatureBox(dragging, target)
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SignatureBox(dragging: Boolean, target: androidx.compose.ui.draganddrop.DragAndDropTarget) {
-    Box(modifier = Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { true }, target = target))
-    UploadAnimate(dragging)
+    dragging: Boolean, target: androidx.compose.ui.draganddrop.DragAndDropTarget,
+    pickingApk: Boolean = false, pickingOutput: Boolean = false, pickingKey: Boolean = false) {
+    val showDrop = dragging && !state.busy
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .dragAndDropTarget(shouldStartDragAndDrop = { !state.busy }, target = target),
+    ) {
+        SignatureCard(
+            state = state,
+            presets = presets,
+            onIntent = onIntent,
+            pickApk = pickApk,
+            pickOutput = pickOutput,
+            pickKey = pickKey,
+            pickingApk = pickingApk,
+            pickingOutput = pickingOutput,
+            pickingKey = pickingKey,
+            dragging = showDrop,
+        )
+        FormDropBanner(
+            visible = showDrop,
+            title = stringResource(Res.string.drop_signing_title),
+            subtitle = stringResource(Res.string.drop_signing_subtitle),
+            formats = listOf(".apk", ".jks", ".keystore"),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 28.dp, start = 24.dp, end = 38.dp),
+            bannerTestTag = "signing-drop-overlay",
+        )
+    }
 }
 
 @Composable
 private fun SignatureCard(state: ApkSigningUiState, presets: List<SigningPreset>, onIntent: (ApkSigningIntent) -> Unit,
-    pickApk: () -> Unit, pickOutput: () -> Unit, pickKey: () -> Unit) {
+    pickApk: () -> Unit, pickOutput: () -> Unit, pickKey: () -> Unit,
+    pickingApk: Boolean = false, pickingOutput: Boolean = false, pickingKey: Boolean = false,
+    dragging: Boolean = false) {
     val apkError = state.validation.apkError
     val outputError = state.validation.outputError
     val signatureError = state.validation.keyError
@@ -90,6 +123,7 @@ private fun SignatureCard(state: ApkSigningUiState, presets: List<SigningPreset>
     Card(
         modifier = Modifier.fillMaxSize()
             .padding(top = 20.dp, bottom = 20.dp, end = 14.dp)
+            .formDropCardHighlight(dragging, CardDefaults.shape)
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -97,14 +131,23 @@ private fun SignatureCard(state: ApkSigningUiState, presets: List<SigningPreset>
         ) {
             item {
                 Spacer(Modifier.size(16.dp))
-                SignatureApkPath(state.form.apkPath, presets, apkError, pickApk) { onIntent(ApkSigningIntent.ApkPathChanged(it)) }
+                FormDropTargetField(
+                    active = dragging,
+                    hint = stringResource(Res.string.drop_field_auto_fill),
+                    formats = listOf(".apk"),
+                    targetTestTag = "signing-drop-target-apk",
+                ) {
+                    SignatureApkPath(state.form.apkPath, presets, apkError, pickApk, pickingApk) { onIntent(ApkSigningIntent.ApkPathChanged(it)) }
+                }
             }
             item {
                 Spacer(Modifier.size(6.dp))
                 FolderInput(
                     value = state.form.outputPath,
                     label = stringResource(Res.string.output_path),
-                    isError = outputError, onPickerRequest = pickOutput
+                    isError = outputError,
+                    onPickerRequest = pickOutput,
+                    picking = pickingOutput,
                 ) { outputPath ->
                     onIntent(ApkSigningIntent.OutputPathChanged(outputPath))
                 }
@@ -125,15 +168,21 @@ private fun SignatureCard(state: ApkSigningUiState, presets: List<SigningPreset>
             }
             item {
                 Spacer(Modifier.size(6.dp))
-                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    FileInput(
-                        value = state.form.credentials.path,
-                        label = stringResource(Res.string.key_store_file),
+                FormDropTargetField(
+                    active = dragging,
+                    hint = stringResource(Res.string.drop_field_auto_fill),
+                    formats = listOf(".jks", ".keystore"),
+                    targetTestTag = "signing-drop-target-key",
+                ) {
+                    SigningKeyPath(
+                        path = state.form.credentials.path,
+                        profiles = state.savedSigningProfiles,
                         isError = signatureError,
-                        onPickerRequest = pickKey
-                    ) { keyStorePath ->
-                        onIntent(ApkSigningIntent.KeyPathChanged(keyStorePath))
-                    }
+                        pickKey = pickKey,
+                        pickingKey = pickingKey,
+                        onPathChanged = { onIntent(ApkSigningIntent.KeyPathChanged(it)) },
+                        onProfileSelected = { onIntent(ApkSigningIntent.SigningProfileSelected(it)) },
+                    )
                 }
             }
             item {
@@ -162,7 +211,7 @@ private fun SignatureCard(state: ApkSigningUiState, presets: List<SigningPreset>
             }
             item {
                 Spacer(Modifier.size(12.dp))
-                Signature { onIntent(ApkSigningIntent.Submit) }
+                Signature(busy = state.busy) { onIntent(ApkSigningIntent.Submit) }
                 Spacer(Modifier.size(24.dp))
             }
         }
@@ -174,7 +223,7 @@ private fun SignatureCard(state: ApkSigningUiState, presets: List<SigningPreset>
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SignatureApkPath(apkPath: String, options: List<SigningPreset>, apkError: Boolean, pickApk: () -> Unit, onPathChanged: (String) -> Unit) {
+private fun SignatureApkPath(apkPath: String, options: List<SigningPreset>, apkError: Boolean, pickApk: () -> Unit, pickingApk: Boolean = false, onPathChanged: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
         modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp),
@@ -194,7 +243,8 @@ private fun SignatureApkPath(apkPath: String, options: List<SigningPreset>, apkE
                 ExposedDropdownMenuAnchorType.PrimaryEditable
             ),
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            onPickerRequest = pickApk
+            onPickerRequest = pickApk,
+            picking = pickingApk,
         ) { path ->
             onPathChanged(path)
         }
@@ -239,10 +289,15 @@ private fun SignaturePolicy(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(start = 24.dp)
             )
-            Text(
-                text = stringResource(selectedPolicy.value),
-                style = MaterialTheme.typography.bodyMedium
-            )
+            AnimatedFadeContent(
+                targetState = selectedPolicy,
+                label = "signing-policy-description",
+            ) { policy ->
+                Text(
+                    text = stringResource(policy.value),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
         }
         Spacer(Modifier.size(4.dp))
         Row(
@@ -255,7 +310,7 @@ private fun SignaturePolicy(
                     onCheckedChange = {
                         onPolicyChanged(policy)
                     },
-                    colors = ToggleButtonDefaults.elevatedToggleButtonColors(),
+                    colors = ElevatedToggleButtonDefaults.colors(),
                     modifier = Modifier.weight(1f),
                     shapes =
                         when (index) {
@@ -278,7 +333,7 @@ private fun SignaturePolicy(
                 }
             }
         }
-        AnimatedVisibility(selectedPolicy == SignaturePolicy.V4) {
+        AnimatedSectionVisibility(selectedPolicy == SignaturePolicy.V4, label = "signing-v4-field") {
             Column {
                 Spacer(Modifier.size(6.dp))
                 StringInput(
@@ -351,12 +406,19 @@ private fun SignatureAlisa(credentials: SigningCredentialsUi, onAliasChanged: (I
  * 开始签名按钮
  */
 @Composable
-private fun Signature(onSubmit: () -> Unit) {
-    Button(onClick = onSubmit) {
-        Text(
-            text = stringResource(Res.string.start_signing),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(horizontal = 48.dp)
-        )
+private fun Signature(busy: Boolean = false, onSubmit: () -> Unit) {
+    ActionLoadingContent(
+        loading = busy,
+        containerColor = MaterialTheme.colorScheme.primary,
+        indicatorColor = MaterialTheme.colorScheme.onPrimary,
+        loadingTestTag = "apk-signing-loading",
+    ) {
+        Button(onClick = onSubmit) {
+            Text(
+                text = stringResource(Res.string.start_signing),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 48.dp)
+            )
+        }
     }
 }

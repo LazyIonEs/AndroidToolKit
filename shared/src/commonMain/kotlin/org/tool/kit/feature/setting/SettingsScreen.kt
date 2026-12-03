@@ -1,11 +1,6 @@
 package org.tool.kit.feature.setting
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +21,7 @@ import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ElevatedToggleButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChipDefaults
@@ -45,12 +40,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.tool.kit.BuildConfig
+import org.tool.kit.feature.ui.ActionLoadingContent
+import org.tool.kit.feature.ui.AnimatedFadeContent
+import org.tool.kit.feature.ui.AnimatedSectionVisibility
 import org.tool.kit.feature.ui.FolderInput
 import org.tool.kit.feature.ui.StringInput
 import org.tool.kit.model.DarkThemeConfig
@@ -58,6 +60,7 @@ import org.tool.kit.model.DestStoreSize
 import org.tool.kit.model.DestStoreType
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.about
+import org.tool.kit.shared.generated.resources.apk_analysis
 import org.tool.kit.shared.generated.resources.apk_signature
 import org.tool.kit.shared.generated.resources.appearance
 import org.tool.kit.shared.generated.resources.application_author
@@ -76,9 +79,18 @@ import org.tool.kit.shared.generated.resources.enable_file_alignment
 import org.tool.kit.shared.generated.resources.enable_file_alignment_tips
 import org.tool.kit.shared.generated.resources.enable_garbage_code_generation_option
 import org.tool.kit.shared.generated.resources.icon
+import org.tool.kit.shared.generated.resources.lib_rules_bundled
+import org.tool.kit.shared.generated.resources.lib_rules_check_update
+import org.tool.kit.shared.generated.resources.lib_rules_repository
+import org.tool.kit.shared.generated.resources.lib_rules_summary
+import org.tool.kit.shared.generated.resources.lib_rules_title
+import org.tool.kit.shared.generated.resources.lib_rules_updated
 import org.tool.kit.shared.generated.resources.license
+import org.tool.kit.shared.generated.resources.manage_signing_profiles
 import org.tool.kit.shared.generated.resources.open_source_agreement
 import org.tool.kit.shared.generated.resources.open_source_licenses
+import org.tool.kit.shared.generated.resources.save_signing_profiles
+import org.tool.kit.shared.generated.resources.save_signing_profiles_description
 import org.tool.kit.shared.generated.resources.signature_generation
 import org.tool.kit.shared.generated.resources.signature_suffix
 import org.tool.kit.shared.generated.resources.signature_suffix_tips
@@ -104,27 +116,31 @@ import kotlin.time.Duration.Companion.milliseconds
 @Composable
 fun SettingsScreen(state: SettingsUiState, isCheckUpdate: Boolean, onIntent: (SettingsIntent) -> Unit,
     onCheckUpdate: () -> Unit, onPickOutput: () -> Unit, onBrowse: (String) -> Unit, onOpenLog: () -> Unit,
-    librariesWindow: @Composable (() -> Unit) -> Unit) {
+    librariesWindow: @Composable (() -> Unit) -> Unit, pickingOutput: Boolean = false,
+    onManageSigningProfiles: () -> Unit = {}) {
     val developerMode = state.preferences.isEnableDeveloperMode
     Box(modifier = Modifier.padding(end = 14.dp)) {
         LazyColumn {
             item {
                 Spacer(Modifier.size(20.dp))
-                Conventional(state, isCheckUpdate, onIntent, onCheckUpdate, onPickOutput)
+                Conventional(state, isCheckUpdate, onIntent, onCheckUpdate, onPickOutput, pickingOutput)
             }
             item {
                 Spacer(Modifier.size(16.dp))
-                ApkSignatureSetUp(state, onIntent)
+                ApkAnalysisSetUp(state, onIntent, onBrowse)
+            }
+            item {
+                Spacer(Modifier.size(16.dp))
+                ApkSignatureSetUp(state, onIntent, onManageSigningProfiles)
             }
             item {
                 Spacer(Modifier.size(16.dp))
                 KeyStore(state, onIntent)
             }
             item {
-                AnimatedVisibility(
+                AnimatedSectionVisibility(
                     visible = developerMode,
-                    enter = fadeIn() + expandVertically(),
-                    exit = shrinkVertically() + fadeOut()
+                    label = "settings-developer-mode",
                 ) {
                     Column {
                         Spacer(Modifier.size(16.dp))
@@ -142,13 +158,100 @@ fun SettingsScreen(state: SettingsUiState, isCheckUpdate: Boolean, onIntent: (Se
 }
 
 /**
+ * APK分析设置页
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ApkAnalysisSetUp(
+    state: SettingsUiState,
+    onIntent: (SettingsIntent) -> Unit,
+    onBrowse: (String) -> Unit,
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 12.dp, horizontal = 8.dp)) {
+            Spacer(Modifier.size(4.dp))
+            Text(
+                text = stringResource(Res.string.apk_analysis),
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(start = 24.dp, end = 16.dp, top = 12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(Res.string.lib_rules_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    val meta = state.rulesMetadata
+                    val summaryText = if (meta != null) {
+                        "${
+                            stringResource(
+                                Res.string.lib_rules_summary,
+                                meta.dataVersion.toInt(),
+                                meta.ruleCount,
+                            )
+                        } · ${
+                            stringResource(
+                                if (meta.isBundled) Res.string.lib_rules_bundled
+                                else Res.string.lib_rules_updated
+                            )
+                        }"
+                    } else {
+                        "LibChecker Rules"
+                    }
+                    AnimatedFadeContent(
+                        targetState = summaryText,
+                        label = "lib-rules-summary",
+                    ) { text ->
+                        Text(
+                            text = text,
+                            color = MaterialTheme.colorScheme.secondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                ActionLoadingContent(
+                    loading = state.updatingRules,
+                    indicatorSize = 40.dp,
+                    indicatorSlotSize = 48.dp,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.onPrimary,
+                    loadingTestTag = "settings-update-lib-rules-loading",
+                ) {
+                    Button(
+                        onClick = { onIntent(SettingsIntent.UpdateLibRules) },
+                        modifier = Modifier.testTag("settings-update-lib-rules"),
+                    ) {
+                        Text(text = stringResource(Res.string.lib_rules_check_update))
+                    }
+                }
+            }
+            Spacer(Modifier.size(8.dp))
+            ClickAbout(
+                text = stringResource(Res.string.lib_rules_repository),
+                modifier = Modifier.testTag("settings-open-lib-rules-repo"),
+            ) {
+                onBrowse("https://github.com/LibChecker/LibChecker-Rules")
+            }
+        }
+    }
+}
+
+/**
  * APK签名设置页
  */
 @Composable
 private fun ApkSignatureSetUp(
-    state: SettingsUiState, onIntent: (SettingsIntent) -> Unit
+    state: SettingsUiState,
+    onIntent: (SettingsIntent) -> Unit,
+    onManageSigningProfiles: () -> Unit,
 ) {
-    val userData = state.preferences.userData
+    val preferences = state.preferences
+    val userData = preferences.userData
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 12.dp, horizontal = 8.dp)) {
@@ -161,63 +264,65 @@ private fun ApkSignatureSetUp(
             )
             Spacer(Modifier.size(20.dp))
             StringInput(
-                value = state.preferences.userData.defaultSignerSuffix,
+                value = userData.defaultSignerSuffix,
                 label = stringResource(Res.string.signature_suffix),
-                isError = state.preferences.userData.defaultSignerSuffix.isBlank(),
+                isError = userData.defaultSignerSuffix.isBlank(),
                 onValueChange = { onIntent(SettingsIntent.SignerSuffix(it)) })
             Spacer(Modifier.size(3.dp))
             Text(
                 text = stringResource(
                     Res.string.signature_suffix_tips,
-                    state.preferences.userData.defaultSignerSuffix
+                    userData.defaultSignerSuffix
                 ),
                 modifier = Modifier.padding(horizontal = 24.dp),
                 style = MaterialTheme.typography.labelSmall
             )
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(start = 24.dp, end = 16.dp, top = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+            SettingsSwitch(
+                title = stringResource(Res.string.delete_repeat_file),
+                checked = userData.duplicateFileRemoval,
+                onCheckedChange = { onIntent(SettingsIntent.DuplicateRemoval(it)) },
+                topPadding = 12.dp,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                AnimatedSectionVisibility(!userData.duplicateFileRemoval, label = "duplicate-file-tips") {
                     Text(
-                        text = stringResource(Res.string.delete_repeat_file),
-                        style = MaterialTheme.typography.bodyLarge
+                        text = stringResource(Res.string.delete_repeat_file_tips),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelSmall,
                     )
-                    AnimatedVisibility(!userData.duplicateFileRemoval) {
-                        Text(
-                            text = stringResource(Res.string.delete_repeat_file_tips),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
                 }
-                Switch(
-                    checked = userData.duplicateFileRemoval,
-                    onCheckedChange = { onIntent(SettingsIntent.DuplicateRemoval(it)) })
             }
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(start = 24.dp, end = 16.dp, top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            SettingsSwitch(
+                title = stringResource(Res.string.enable_file_alignment),
+                checked = userData.alignFileSize,
+                onCheckedChange = { onIntent(SettingsIntent.AlignFileSize(it)) },
+                topPadding = 6.dp,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                AnimatedSectionVisibility(!userData.alignFileSize, label = "file-alignment-tips") {
                     Text(
-                        text = stringResource(Res.string.enable_file_alignment),
-                        style = MaterialTheme.typography.bodyLarge
+                        text = stringResource(Res.string.enable_file_alignment_tips),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelSmall,
                     )
-                    AnimatedVisibility(!userData.alignFileSize) {
-                        Text(
-                            text = stringResource(Res.string.enable_file_alignment_tips),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
                 }
-                Switch(
-                    checked = userData.alignFileSize,
-                    onCheckedChange = { onIntent(SettingsIntent.AlignFileSize(it)) })
             }
+            SettingsSwitch(
+                title = stringResource(Res.string.save_signing_profiles),
+                checked = preferences.saveSigningProfiles,
+                onCheckedChange = { onIntent(SettingsIntent.SaveSigningProfiles(it)) },
+                topPadding = 6.dp,
+            ) {
+                Text(
+                    text = stringResource(Res.string.save_signing_profiles_description),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            Spacer(Modifier.size(8.dp))
+            ClickAbout(
+                text = stringResource(Res.string.manage_signing_profiles),
+                modifier = Modifier.testTag("settings-manage-signing-profiles"),
+                onClick = onManageSigningProfiles,
+            )
         }
     }
 }
@@ -250,7 +355,7 @@ private fun KeyStore(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit)
                         text = stringResource(Res.string.target_key_type),
                         style = MaterialTheme.typography.bodyLarge
                     )
-                    AnimatedVisibility(userData.destStoreType == DestStoreType.JKS) {
+                    AnimatedSectionVisibility(userData.destStoreType == DestStoreType.JKS, label = "keystore-type-tips") {
                         Text(
                             text = stringResource(Res.string.target_key_type_tips),
                             color = MaterialTheme.colorScheme.error,
@@ -272,7 +377,7 @@ private fun KeyStore(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit)
                                 onIntent(SettingsIntent.StoreType(destStoreType))
                             },
                             modifier = Modifier.defaultMinSize(minWidth = 120.dp),
-                            colors = ToggleButtonDefaults.elevatedToggleButtonColors(),
+                            colors = ElevatedToggleButtonDefaults.colors(),
                             shapes =
                                 when (index) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -306,7 +411,7 @@ private fun KeyStore(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit)
                         text = stringResource(Res.string.target_key_size),
                         style = MaterialTheme.typography.bodyLarge
                     )
-                    AnimatedVisibility(userData.destStoreSize == DestStoreSize.ONE_THOUSAND_TWENTY_FOUR) {
+                    AnimatedSectionVisibility(userData.destStoreSize == DestStoreSize.ONE_THOUSAND_TWENTY_FOUR, label = "keystore-size-tips") {
                         Text(
                             text = stringResource(Res.string.target_key_size_tips),
                             color = MaterialTheme.colorScheme.error,
@@ -329,7 +434,7 @@ private fun KeyStore(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit)
                                 onIntent(SettingsIntent.StoreSize(destStoreSize))
                             },
                             modifier = Modifier.defaultMinSize(minWidth = 120.dp),
-                            colors = ToggleButtonDefaults.elevatedToggleButtonColors(),
+                            colors = ElevatedToggleButtonDefaults.colors(),
                             shapes =
                                 when (index) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -359,7 +464,7 @@ private fun KeyStore(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit)
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Conventional(
-    state: SettingsUiState, isCheckUpdate: Boolean, onIntent: (SettingsIntent) -> Unit, onCheckUpdate: () -> Unit, onPickOutput: () -> Unit
+    state: SettingsUiState, isCheckUpdate: Boolean, onIntent: (SettingsIntent) -> Unit, onCheckUpdate: () -> Unit, onPickOutput: () -> Unit, pickingOutput: Boolean = false
 ) {
     val themeConfig = DarkThemeConfig.valueOf(state.preferences.themeConfig.name)
 
@@ -382,6 +487,7 @@ private fun Conventional(
                 label = stringResource(Res.string.default_output_path),
                 isError = outPutError,
                 onPickerRequest = onPickOutput,
+                picking = pickingOutput,
                 onValueChange = { onIntent(SettingsIntent.OutputPath(it)) })
             Spacer(Modifier.size(18.dp))
             Column {
@@ -403,7 +509,7 @@ private fun Conventional(
                                 onIntent(SettingsIntent.Theme(theme))
                             },
                             modifier = Modifier.weight(1f),
-                            colors = ToggleButtonDefaults.elevatedToggleButtonColors(),
+                            colors = ElevatedToggleButtonDefaults.colors(),
                             shapes =
                                 when (index) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -442,19 +548,22 @@ private fun Conventional(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                AnimatedContent(targetState = isCheckUpdate) { checkUpdate ->
-                    if (checkUpdate) {
-                        ContainedLoadingIndicator()
-                    } else {
-                        Button(onClick = {
-                            onCheckUpdate()
-                        }) {
-                            Text(text = stringResource(Res.string.check_for_updates))
-                        }
+                ActionLoadingContent(
+                    loading = isCheckUpdate,
+                    indicatorSize = 40.dp,
+                    indicatorSlotSize = 48.dp,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.onPrimary,
+                    loadingTestTag = "settings-check-update-loading",
+                ) {
+                    Button(onClick = {
+                        onCheckUpdate()
+                    }) {
+                        Text(text = stringResource(Res.string.check_for_updates))
                     }
                 }
             }
-            ExtensionsSwitch(
+            SettingsSwitch(
                 title = stringResource(Res.string.start_check_update),
                 checked = isStartCheckUpdate,
                 onCheckedChange = {
@@ -479,25 +588,25 @@ private fun DeveloperMode(state: SettingsUiState, onIntent: (SettingsIntent) -> 
                 color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.titleMedium
             )
-            ExtensionsSwitch(
+            SettingsSwitch(
                 title = stringResource(Res.string.enable_extended_options),
                 checked = developerMode,
                 onCheckedChange = {
                     onIntent(SettingsIntent.DeveloperMode(!developerMode))
                 })
-            ExtensionsSwitch(
+            SettingsSwitch(
                 title = stringResource(Res.string.enable_garbage_code_generation_option),
                 checked = showJunkCode,
                 onCheckedChange = {
                     onIntent(SettingsIntent.ShowJunkCode(!showJunkCode))
                 })
-            ExtensionsSwitch(
+            SettingsSwitch(
                 title = stringResource(Res.string.whether_to_always_show_the_navigation_bar_label),
                 checked = alwaysShowLabel,
                 onCheckedChange = {
                     onIntent(SettingsIntent.AlwaysShowLabel(!alwaysShowLabel))
                 })
-            ExtensionsSwitch(
+            SettingsSwitch(
                 title = stringResource(Res.string.whether_to_turn_off_file_alignment_function_when_signing_and_packaging_huawei_channel_package),
                 checked = isHuaweiAlignFileSize,
                 onCheckedChange = {
@@ -570,7 +679,7 @@ private fun About(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit, on
             ClickAbout(text = stringResource(Res.string.open_source_licenses)) {
                 isOpenLibraries = !isOpenLibraries
             }
-            if (state.logFilePath != null) {
+            AnimatedSectionVisibility(state.logFilePath != null, label = "about-log-file") {
                 ClickAbout(text = stringResource(Res.string.view_log_file)) {
                     onOpenLog()
                 }
@@ -641,9 +750,9 @@ private fun TextAbout(title: String, value: String) {
 }
 
 @Composable
-private fun ClickAbout(text: String, onClick: () -> Unit) {
+private fun ClickAbout(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
             .padding(start = 16.dp, end = 8.dp, top = 1.dp, bottom = 1.dp).height(36.dp),
         onClick = onClick
     ) {
@@ -666,23 +775,26 @@ private fun ClickAbout(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ExtensionsSwitch(
+private fun SettingsSwitch(
     title: String,
     checked: Boolean,
-    onCheckedChange: ((Boolean) -> Unit)?
+    onCheckedChange: (Boolean) -> Unit,
+    topPadding: Dp = 4.dp,
+    supportingContent: @Composable () -> Unit = {},
 ) {
     Row(
         modifier = Modifier.fillMaxWidth()
-            .padding(start = 24.dp, end = 16.dp, top = 4.dp),
+            .padding(start = 24.dp, end = 16.dp, top = topPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+            supportingContent()
+        }
         Switch(
-            checked = checked, onCheckedChange = onCheckedChange
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.semantics { contentDescription = title },
         )
     }
 }

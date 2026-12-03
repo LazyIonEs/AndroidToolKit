@@ -146,4 +146,53 @@ class CleanerRulesViewModelTest {
             assertTrue(vm.uiState.value.items.isEmpty())
         } finally { gate.complete(Unit); store.clear(); effects.close(); Dispatchers.resetMain() }
     }
+
+    @Test fun whitelistEditsDeduplicateRejectInvalidAndFollowDraftLifecycle() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = DefaultCleanerRulesRepository(MapSettings().toFlowSettings(Dispatchers.Unconfined))
+        val vm = CleanerRulesViewModel(repo)
+        val store = ViewModelStore().also { it.put("rules", vm) }
+        try {
+            vm.open(); runCurrent()
+            vm.addWhitelistItem("relative/path", CleanerTarget.DIRECTORY)
+            assertTrue(vm.uiState.value.draft.whitelist.isEmpty())
+
+            vm.addWhitelistItem(" /tmp/protected-dir/ ", CleanerTarget.DIRECTORY)
+            vm.addWhitelistItems(listOf("/tmp/protected-dir", "/tmp/a.log", "/tmp/b.log", "/tmp/a.log"), CleanerTarget.FILE)
+            assertEquals(
+                listOf(
+                    CleanerWhitelistItem("/tmp/protected-dir", CleanerTarget.DIRECTORY),
+                    CleanerWhitelistItem("/tmp/a.log", CleanerTarget.FILE),
+                    CleanerWhitelistItem("/tmp/b.log", CleanerTarget.FILE),
+                ),
+                vm.uiState.value.draft.whitelist,
+            )
+
+            vm.removeWhitelistItem("/tmp/a.log")
+            assertEquals(
+                listOf(
+                    CleanerWhitelistItem("/tmp/protected-dir", CleanerTarget.DIRECTORY),
+                    CleanerWhitelistItem("/tmp/b.log", CleanerTarget.FILE),
+                ),
+                vm.uiState.value.draft.whitelist,
+            )
+
+            vm.open(); runCurrent() // Cancel discards draft whitelist changes.
+            assertTrue(vm.uiState.value.draft.whitelist.isEmpty())
+
+            vm.addWhitelistItem("/tmp/keep", CleanerTarget.DIRECTORY)
+            vm.save(false); runCurrent()
+            assertEquals(listOf(CleanerWhitelistItem("/tmp/keep", CleanerTarget.DIRECTORY)), repo.state.value.config.whitelist)
+
+            vm.open(); runCurrent()
+            assertEquals(listOf(CleanerWhitelistItem("/tmp/keep", CleanerTarget.DIRECTORY)), vm.uiState.value.draft.whitelist)
+            vm.clearWhitelist()
+            assertTrue(vm.uiState.value.draft.whitelist.isEmpty())
+
+            vm.addWhitelistItem("/tmp/another", CleanerTarget.FILE)
+            vm.restoreDefault()
+            assertTrue(vm.uiState.value.draft.whitelist.isEmpty())
+            assertEquals(listOf(CleanerWhitelistItem("/tmp/keep", CleanerTarget.DIRECTORY)), repo.state.value.config.whitelist)
+        } finally { store.clear(); Dispatchers.resetMain() }
+    }
 }

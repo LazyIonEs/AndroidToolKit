@@ -187,4 +187,92 @@ class CleanerSafetyTest {
         assertFailsWith<IllegalArgumentException> { repo.scan(link.path).toList() }
         Unit
     }
+
+    @Test
+    fun whitelistedFolderAndFileAreExcludedDuringScanAndDeletion() = runBlocking {
+        val root = temporary.root
+        val protectedDir = root.resolve("protected").apply {
+            resolve("build/nested").mkdirs()
+            resolve("keep.log").writeText("protected-log")
+        }
+        val normalBuild = root.resolve("app/build").apply { mkdirs(); resolve("out.bin").writeText("ok") }
+        val protectedLog = root.resolve("keep.log").apply { writeText("keep") }
+        val removableLog = root.resolve("remove.log").apply { writeText("remove") }
+        val config = CleanerRuleConfig(
+            rules = listOf(defaultBuildRule(), logs),
+            whitelist = listOf(
+                CleanerWhitelistItem(protectedDir.absolutePath, CleanerTarget.DIRECTORY),
+                CleanerWhitelistItem(protectedLog.absolutePath, CleanerTarget.FILE),
+            ),
+        )
+        val results = repo.scan(CleanerScanRequest.from(root.path, config)).toList()
+        assertEquals(
+            setOf("app/build", "remove.log"),
+            results.map { it.displayPath }.toSet(),
+        )
+        results.forEach { assertTrue(repo.delete(it).deleted) }
+        assertTrue(protectedDir.resolve("build/nested").exists())
+        assertTrue(protectedDir.resolve("keep.log").exists())
+        assertTrue(protectedLog.exists())
+        assertFalse(normalBuild.exists())
+        assertFalse(removableLog.exists())
+    }
+
+    @Test
+    fun whitelistedDescendantPreventsDeletingMatchedAncestorWhileAllowingSiblingMatches() = runBlocking {
+        val root = temporary.root
+        val build = root.resolve("build").apply { mkdirs() }
+        val safeNested = build.resolve("safe/build").apply { mkdirs(); resolve("temp.log").writeText("temp") }
+        val protectedFile = build.resolve("keep/important.log").apply {
+            parentFile.mkdirs()
+            writeText("important")
+        }
+        val protectedSubBuild = build.resolve("sub/build").apply { mkdirs(); resolve("data").writeText("stay") }
+        val config = CleanerRuleConfig(
+            rules = listOf(defaultBuildRule(), logs),
+            whitelist = listOf(
+                CleanerWhitelistItem(protectedFile.absolutePath, CleanerTarget.FILE),
+                CleanerWhitelistItem(protectedSubBuild.absolutePath, CleanerTarget.DIRECTORY),
+            ),
+        )
+        val results = repo.scan(CleanerScanRequest.from(root.path, config)).toList()
+        assertEquals(setOf("build/safe/build"), results.map { it.displayPath }.toSet())
+        assertTrue(repo.delete(results.single()).deleted)
+        assertFalse(safeNested.exists())
+        assertTrue(build.exists())
+        assertTrue(protectedFile.exists())
+        assertTrue(protectedSubBuild.resolve("data").exists())
+    }
+
+    @Test
+    fun whitelistedRootPrefixBoundariesAndDirectDeleteProtectionWorkSafely() = runBlocking {
+        val root = temporary.root
+        val keepBuild = root.resolve("build").apply { mkdirs(); resolve("keep.txt").writeText("keep") }
+        val build2 = root.resolve("build2").apply { mkdirs(); resolve("build").mkdirs() }
+        val buildRule = defaultBuildRule().copy(
+            conditions = listOf(CleanerCondition.Text(operator = TextOperator.STARTS_WITH, value = "build"))
+        )
+        val prefixConfig = CleanerRuleConfig(
+            rules = listOf(buildRule),
+            whitelist = listOf(CleanerWhitelistItem(keepBuild.absolutePath, CleanerTarget.DIRECTORY)),
+        )
+        val prefixResults = repo.scan(CleanerScanRequest.from(root.path, prefixConfig)).toList()
+        assertEquals(setOf("build2"), prefixResults.map { it.displayPath }.toSet())
+
+        // Scanning inside or at a whitelisted folder yields nothing.
+        assertTrue(repo.scan(CleanerScanRequest.from(keepBuild.path, prefixConfig)).toList().isEmpty())
+
+        // Defense-in-depth: even if a BuildDirectory was scanned without whitelist, delete refuses if its request protects it or a child.
+        val unshieldedItem = repo.scan(CleanerScanRequest.from(root.path, CleanerRuleConfig(rules = listOf(defaultBuildRule()))))
+            .toList()
+            .single { it.displayPath == "build" }
+        val shieldedRequest = unshieldedItem.request!!.copy(
+            whitelist = listOf(CleanerWhitelistItem(keepBuild.resolve("keep.txt").absolutePath, CleanerTarget.FILE))
+        )
+        val deleteResult = repo.delete(unshieldedItem.copy(request = shieldedRequest))
+        assertFalse(deleteResult.deleted)
+        assertTrue(deleteResult.safetyFailure)
+        assertTrue(keepBuild.resolve("keep.txt").exists())
+        assertTrue(build2.exists())
+    }
 }

@@ -2,6 +2,7 @@ package org.tool.kit.feature.update
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -11,6 +12,8 @@ import org.tool.kit.domain.preferences.PreferencesRepository
 import org.tool.kit.domain.repository.*
 import org.tool.kit.feature.app.*
 import org.tool.kit.shared.generated.resources.*
+
+private val logger = KotlinLogging.logger("Update")
 
 /** 管理检查、下载和安装请求状态；下载版本号拦截取消后仍返回的进度与结果。 */
 class UpdateViewModel(private val repository: UpdateRepository, private val preferences: PreferencesRepository,
@@ -33,6 +36,7 @@ class UpdateViewModel(private val repository: UpdateRepository, private val pref
             }
             UpdateIntent.Download -> download()
             UpdateIntent.Cancel -> if (_uiState.value.downloadState == DownloadState.DOWNLOADING) {
+                logger.info { "用户取消下载更新包: asset=${_uiState.value.selectedAsset?.name}" }
                 generation++
                 downloadJob?.cancel()
                 _uiState.value = _uiState.value.copy(downloadState = DownloadState.START, progress = 0f,
@@ -42,6 +46,7 @@ class UpdateViewModel(private val repository: UpdateRepository, private val pref
             UpdateIntent.Install -> {
                 val path = _uiState.value.downloadedPath
                 if (_uiState.value.downloadState == DownloadState.FINISH && path != null && _uiState.value.installRequest == null) {
+                    logger.info { "用户触发安装更新包: path=$path" }
                     _uiState.value = _uiState.value.copy(visible = false, installRequest = InstallRequest(++installSequence, path))
                 }
             }
@@ -66,7 +71,10 @@ class UpdateViewModel(private val repository: UpdateRepository, private val pref
                     is UpdateCheckResult.Failed -> if (showMessage) notify(errorMessage(result.error))
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { if (showMessage) notify(errorMessage(UpdateError.NETWORK)) }
+            catch (error: Exception) {
+                logger.error(error) { "检查应用更新任务异常: showMessage=$showMessage" }
+                if (showMessage) notify(errorMessage(UpdateError.NETWORK))
+            }
             finally { _uiState.value = _uiState.value.copy(checking = false) }
         }
     }
@@ -100,7 +108,8 @@ class UpdateViewModel(private val repository: UpdateRepository, private val pref
                     }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) {
+            catch (error: Exception) {
+                logger.error(error) { "下载更新包任务异常: asset=${asset.name}, outputDirectory=$outputDirectory" }
                 if (id == generation) {
                     _uiState.value = _uiState.value.copy(downloadState = DownloadState.START)
                     notify(errorMessage(UpdateError.NETWORK))

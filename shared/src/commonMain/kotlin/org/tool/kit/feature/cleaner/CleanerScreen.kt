@@ -2,6 +2,7 @@ package org.tool.kit.feature.cleaner
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -66,6 +67,7 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +90,10 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.tool.kit.domain.cleaner.CleanerRuleIssue
 import org.tool.kit.domain.cleaner.ruleWarnings
+import org.tool.kit.feature.ui.AnimatedFadeContent
+import org.tool.kit.feature.ui.AnimatedInlineVisibility
+import org.tool.kit.feature.ui.AnimatedSectionVisibility
+import org.tool.kit.feature.ui.PickerLoadingContent
 import org.tool.kit.model.Sequence
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.available_space
@@ -101,6 +107,7 @@ import org.tool.kit.shared.generated.resources.cleaner_delete_summary
 import org.tool.kit.shared.generated.resources.cleaner_deleting_progress
 import org.tool.kit.shared.generated.resources.cleaner_deselect_all
 import org.tool.kit.shared.generated.resources.cleaner_directory
+import org.tool.kit.shared.generated.resources.cleaner_enabled_rule_and_whitelist_count
 import org.tool.kit.shared.generated.resources.cleaner_enabled_rule_count
 import org.tool.kit.shared.generated.resources.cleaner_file
 import org.tool.kit.shared.generated.resources.cleaner_hide_details
@@ -143,7 +150,8 @@ fun CleanerScreen(
     onIntent: (CleanerIntent) -> Unit,
     onSelectDirectory: () -> Unit,
     onOpenDirectory: (String) -> Unit,
-    onManageRules: () -> Unit = {}
+    onManageRules: () -> Unit = {},
+    pickingDirectory: Boolean = false,
 ) {
     val showStart = state.phase == CleanerPhase.Idle && state.items.isEmpty()
     val showToolbar = state.phase == CleanerPhase.Idle && state.items.isNotEmpty()
@@ -184,15 +192,23 @@ fun CleanerScreen(
                 exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut()
             ) {
                 val label = stringResource(Res.string.select_folder)
-                ExtendedFloatingActionButton(
-                    onClick = { if (state.rulesReady) onSelectDirectory() },
-                    modifier = Modifier.padding(end = 16.dp, bottom = 16.dp)
-                        .testTag("cleaner-start-scan")
-                        .alpha(if (state.rulesReady) 1f else 0.38f)
-                        .semantics { if (!state.rulesReady) disabled() },
-                    icon = { Icon(Icons.Rounded.DriveFolderUpload, null) },
-                    text = { Text(label) },
-                )
+                PickerLoadingContent(
+                    loading = pickingDirectory,
+                    modifier = Modifier.padding(end = 16.dp, bottom = 16.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                    indicatorSize = 56.dp,
+                    loadingTestTag = "cleaner-start-scan-loading",
+                ) {
+                    ExtendedFloatingActionButton(
+                        onClick = { if (state.rulesReady) onSelectDirectory() },
+                        modifier = Modifier
+                            .testTag("cleaner-start-scan")
+                            .alpha(if (state.rulesReady) 1f else 0.38f)
+                            .semantics { if (!state.rulesReady) disabled() },
+                        icon = { Icon(Icons.Rounded.DriveFolderUpload, null) },
+                        text = { Text(label) },
+                    )
+                }
             }
             AnimatedVisibility(
                 showToolbar, modifier = Modifier.align(Alignment.BottomCenter),
@@ -200,7 +216,8 @@ fun CleanerScreen(
             ) {
                 ClearBuildBottom(
                     state, onIntent, onSelectDirectory, onManageRules = onManageRules,
-                    modifier = Modifier.onSizeChanged { toolbarHeight = it.height })
+                    modifier = Modifier.onSizeChanged { toolbarHeight = it.height },
+                    pickingDirectory = pickingDirectory)
             }
         }
     }
@@ -215,10 +232,11 @@ private fun CleanerStart(state: CleanerUiState) {
             verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically)
         ) {
             item {
-                CleanerWelcome()
-            }
-            if (state.unsupportedRules || state.rulesRecovered || state.scanIssueCount > 0) {
-                item { CleanerNotices(state) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CleanerWelcome()
+                    // Keep the spacing inside AnimatedSectionVisibility so hidden notices collapse to zero height.
+                    CleanerNotices(state, Modifier.padding(top = 24.dp))
+                }
             }
         }
     }
@@ -270,10 +288,21 @@ private fun CleanerOverviewCard(state: CleanerUiState, onManageRules: () -> Unit
                         stringResource(Res.string.cleaner_rules),
                         style = MaterialTheme.typography.titleSmall
                     )
+                    val enabledRuleCount = state.config.rules.count { it.enabled }
+                    val whitelistCount = state.config.whitelist.size
                     Text(
-                        stringResource(
-                            Res.string.cleaner_enabled_rule_count,
-                            state.config.rules.count { it.enabled }),
+                        if (whitelistCount > 0) {
+                            stringResource(
+                                Res.string.cleaner_enabled_rule_and_whitelist_count,
+                                enabledRuleCount,
+                                whitelistCount,
+                            )
+                        } else {
+                            stringResource(
+                                Res.string.cleaner_enabled_rule_count,
+                                enabledRuleCount,
+                            )
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -298,23 +327,35 @@ private fun CleanerResultsHeader(state: CleanerUiState, onIntent: (CleanerIntent
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(
-                        when (state.phase) {
-                            CleanerPhase.Scanning -> Res.string.cleaner_scanning_progress
-                            CleanerPhase.Deleting -> Res.string.cleaner_deleting_progress
-                            CleanerPhase.Idle -> Res.string.cleaner_results_count
-                        }, state.items.size
-                    ), style = MaterialTheme.typography.titleLarge
-                )
-                state.scanRoot?.let {
+                AnimatedFadeContent(
+                    targetState = state.phase,
+                    label = "cleaner-results-phase-title",
+                ) { phase ->
                     Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        stringResource(
+                            when (phase) {
+                                CleanerPhase.Scanning -> Res.string.cleaner_scanning_progress
+                                CleanerPhase.Deleting -> Res.string.cleaner_deleting_progress
+                                CleanerPhase.Idle -> Res.string.cleaner_results_count
+                            }, state.items.size
+                        ), style = MaterialTheme.typography.titleLarge
                     )
+                }
+                var lastScanRoot by remember { mutableStateOf(state.scanRoot) }
+                if (state.scanRoot != null) lastScanRoot = state.scanRoot
+                AnimatedSectionVisibility(
+                    visible = state.scanRoot != null,
+                    label = "cleaner-scan-root",
+                ) {
+                    lastScanRoot?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             Column(
@@ -339,18 +380,24 @@ private fun CleanerResultsHeader(state: CleanerUiState, onIntent: (CleanerIntent
                 )
             }
         }
-        if (state.phase != CleanerPhase.Idle) {
+        AnimatedSectionVisibility(
+            visible = state.phase != CleanerPhase.Idle,
+            label = "cleaner-progress-row",
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 LinearProgressIndicator(Modifier.weight(1f).testTag("cleaner-progress"))
-                if (state.phase == CleanerPhase.Scanning) TextButton(onClick = {
-                    onIntent(
-                        CleanerIntent.CloseSelection
-                    )
-                }) {
-                    Text(stringResource(Res.string.cleaner_cancel_scan))
+                AnimatedInlineVisibility(
+                    visible = state.phase == CleanerPhase.Scanning,
+                    label = "cleaner-cancel-scan",
+                ) {
+                    TextButton(onClick = {
+                        onIntent(CleanerIntent.CloseSelection)
+                    }) {
+                        Text(stringResource(Res.string.cleaner_cancel_scan))
+                    }
                 }
             }
         }
@@ -359,16 +406,34 @@ private fun CleanerResultsHeader(state: CleanerUiState, onIntent: (CleanerIntent
 
 @Composable
 private fun CleanerNotices(state: CleanerUiState, modifier: Modifier = Modifier) {
-    if (state.unsupportedRules || state.rulesRecovered || state.scanIssueCount > 0) {
+    val showUnsupportedOrRecovered = state.unsupportedRules || state.rulesRecovered
+    var lastUnsupported by remember { mutableStateOf(state.unsupportedRules) }
+    if (showUnsupportedOrRecovered) lastUnsupported = state.unsupportedRules
+    var lastIssueCount by remember { mutableStateOf(state.scanIssueCount) }
+    if (state.scanIssueCount > 0) lastIssueCount = state.scanIssueCount
+    AnimatedSectionVisibility(
+        visible = showUnsupportedOrRecovered || state.scanIssueCount > 0,
+        label = "cleaner-notices",
+    ) {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (state.unsupportedRules || state.rulesRecovered) Text(
-                stringResource(if (state.unsupportedRules) Res.string.cleaner_unsupported else Res.string.cleaner_recovered),
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall
-            )
-            if (state.scanIssueCount > 0) Text(
-                stringResource(Res.string.cleaner_scan_issues, state.scanIssueCount),
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall
-            )
+            AnimatedSectionVisibility(
+                visible = showUnsupportedOrRecovered,
+                label = "cleaner-notices-rules",
+            ) {
+                Text(
+                    stringResource(if (lastUnsupported) Res.string.cleaner_unsupported else Res.string.cleaner_recovered),
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall
+                )
+            }
+            AnimatedSectionVisibility(
+                visible = state.scanIssueCount > 0,
+                label = "cleaner-notices-issues",
+            ) {
+                Text(
+                    stringResource(Res.string.cleaner_scan_issues, lastIssueCount),
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
     }
 }
@@ -379,6 +444,14 @@ private fun ClearBuildList(
     onOpenDirectory: (String) -> Unit, bottomContentPadding: Dp
 ) {
     val listState = rememberLazyListState()
+    var lastSort by remember { mutableStateOf(state.sort) }
+    if (lastSort != state.sort) {
+        SideEffect {
+            lastSort = state.sort
+            // Reset scroll anchor before layout so reordering from the top keeps animations active and avoids jumping.
+            listState.requestScrollToItem(0)
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize().testTag("cleaner-results-list"), state = listState,
@@ -394,7 +467,8 @@ private fun ClearBuildList(
                     item,
                     state.phase != CleanerPhase.Deleting,
                     onIntent,
-                    onOpenDirectory
+                    onOpenDirectory,
+                    modifier = Modifier.animateItem()
                 )
             }
         }
@@ -415,7 +489,8 @@ private fun CleanerResultRow(
     item: CleanerItemUi,
     editable: Boolean,
     onIntent: (CleanerIntent) -> Unit,
-    onOpenDirectory: (String) -> Unit
+    onOpenDirectory: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var details by rememberSaveable(item.id) { mutableStateOf(false) }
     val names = item.snapshot?.request?.rules?.filter { it.id in item.snapshot.matchedRuleIds }
@@ -430,7 +505,7 @@ private fun CleanerResultRow(
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = if (item.checked) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().testTag("cleaner-result-${item.id}"),
+        modifier = modifier.fillMaxWidth().testTag("cleaner-result-${item.id}"),
         onClick = { details = !details }) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -447,6 +522,10 @@ private fun CleanerResultRow(
                         stringResource(if (item.isDirectory) Res.string.cleaner_directory else Res.string.cleaner_file)
                     )
                 }
+                val titleColor by animateColorAsState(
+                    targetValue = if (item.deleteFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    label = "cleaner-item-title-color",
+                )
                 Column(
                     Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -456,20 +535,30 @@ private fun CleanerResultRow(
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        color = if (item.deleteFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        color = titleColor
                     )
-                    if (names.isNotEmpty()) Text(
-                        matched,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (item.deleteFailed) Text(
-                        stringResource(if (item.safetyFailure) Res.string.cleaner_safety_failure else Res.string.cleaner_delete_failed),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    AnimatedSectionVisibility(
+                        visible = names.isNotEmpty(),
+                        label = "cleaner-matched-rules",
+                    ) {
+                        Text(
+                            matched,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    AnimatedSectionVisibility(
+                        visible = item.deleteFailed,
+                        label = "cleaner-delete-failed",
+                    ) {
+                        Text(
+                            stringResource(if (item.safetyFailure) Res.string.cleaner_safety_failure else Res.string.cleaner_delete_failed),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
                 CleanerExpandIcon(
                     details,
@@ -532,6 +621,7 @@ fun ClearBuildBottom(
     onSelectDirectory: () -> Unit,
     modifier: Modifier = Modifier,
     onManageRules: () -> Unit = {},
+    pickingDirectory: Boolean = false,
 ) {
     var sequenceExpanded by remember { mutableStateOf(false) }
     val onDismissRequest = { sequenceExpanded = false }
@@ -620,12 +710,21 @@ fun ClearBuildBottom(
                 enabled = state.rulesReady && state.phase == CleanerPhase.Idle,
                 onClick = onManageRules
             )
-            CleanerToolbarAction(
-                Res.string.cleaner_change_folder,
-                Icons.Outlined.DriveFolderUpload,
-                "cleaner-select-folder",
-                onClick = onSelectDirectory
-            )
+            PickerLoadingContent(
+                loading = pickingDirectory,
+                indicatorSize = 40.dp,
+                indicatorSlotSize = 48.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                indicatorColor = MaterialTheme.colorScheme.onSurface,
+                loadingTestTag = "cleaner-select-folder-loading",
+            ) {
+                CleanerToolbarAction(
+                    Res.string.cleaner_change_folder,
+                    Icons.Outlined.DriveFolderUpload,
+                    "cleaner-select-folder",
+                    onClick = onSelectDirectory
+                )
+            }
         }
     }
     if (state.deleteConfirmVisible) {
@@ -696,17 +795,21 @@ private fun DeleteAlertDialog(state: CleanerUiState, onConfirm: () -> Unit, onDi
                         state.scanRoot.orEmpty()
                     )
                 )
-                if (selected.any { item ->
+                AnimatedSectionVisibility(
+                    visible = selected.any { item ->
                         item.snapshot?.request?.rules?.any {
                             it.id in item.snapshot.matchedRuleIds && CleanerRuleIssue.BROAD_WARNING in ruleWarnings(
                                 it
                             )
                         } == true
-                    })
+                    },
+                    label = "cleaner-risk-warning",
+                ) {
                     Text(
                         stringResource(Res.string.cleaner_risk_warning),
                         color = MaterialTheme.colorScheme.error
                     )
+                }
             }
         },
         onDismissRequest = { onDismiss.invoke() },
@@ -740,10 +843,16 @@ private fun CleanerToolbarAction(
         tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState()
     ) {
         IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag)) {
-            Icon(
-                image,
-                label
-            )
+            AnimatedFadeContent(
+                targetState = image,
+                contentAlignment = Alignment.Center,
+                label = "cleaner-toolbar-icon",
+            ) { vector ->
+                Icon(
+                    vector,
+                    label
+                )
+            }
         }
     }
 }

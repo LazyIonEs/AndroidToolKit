@@ -38,6 +38,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import org.tool.kit.feature.ui.AnimatedSectionVisibility
 import org.tool.kit.feature.apk.navigation.apkInformationEntry
 import org.tool.kit.feature.apk.navigation.apkToolEntry
 import org.tool.kit.feature.cleaner.navigation.cleanerEntry
@@ -71,15 +72,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 /** 将已创建的 Koin 容器接入 Compose，随后组合应用根页面。 */
 @Suppress("DEPRECATION") // The root wrapper supplies Koin's Compose context.
 @Composable
-fun App() {
+fun App(isAotTrainingRun: Boolean = false) {
     KoinContext(koin = getKoin()) {
-        AppRoute()
+        AppRoute(isAotTrainingRun)
     }
 }
 
 /** 持有根级主题与更新状态，初始设置就绪后按配置触发一次静默更新检查。 */
 @Composable
-private fun AppRoute() {
+private fun AppRoute(isAotTrainingRun: Boolean) {
     val appViewModel = koinViewModel<AppViewModel>()
     val updateViewModel = koinViewModel<UpdateViewModel>()
     val shell by appViewModel.uiState.collectAsStateWithLifecycle()
@@ -100,8 +101,8 @@ private fun AppRoute() {
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (appViewModel.startupUpdateEnabled()) {
+    LaunchedEffect(isAotTrainingRun) {
+        if (!isAotTrainingRun && appViewModel.startupUpdateEnabled()) {
             updateViewModel.onIntent(UpdateIntent.Check(showMessage = false))
         }
     }
@@ -146,36 +147,38 @@ fun MainContentScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     TOP_LEVEL_NAV_ITEMS.forEach { (navKey, navItem) ->
-                        if (navKey == JunkCodeNavKey && !isShowJunkCode) {
-                            return@forEach
-                        }
-                        val selected = navKey == appState.navigationState.currentTopLevelKey
-                        TooltipBox(
-                            positionProvider = rememberRichTooltipPositionProvider(),
-                            tooltip = {
-                                PlainTooltip {
-                                    Text(
-                                        stringResource(navItem.tooltip),
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                            },
-                            state = rememberTooltipState(),
-                            enableUserInput = !selected
+                        AnimatedSectionVisibility(
+                            visible = navKey != JunkCodeNavKey || isShowJunkCode,
+                            label = "rail-item-$navKey",
                         ) {
-                            val icon = if (selected) navItem.selectedIcon else navItem.unSelectedIcon
-                            NavigationRailItem(
-                                label = { Text(stringResource(navItem.title)) },
-                                icon = {
-                                    Icon(
-                                        icon,
-                                        contentDescription = stringResource(navItem.title)
-                                    )
+                            val selected = navKey == appState.navigationState.currentTopLevelKey
+                            TooltipBox(
+                                positionProvider = rememberRichTooltipPositionProvider(),
+                                tooltip = {
+                                    PlainTooltip {
+                                        Text(
+                                            stringResource(navItem.tooltip),
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
                                 },
-                                selected = selected,
-                                onClick = { navigator.navigate(navKey) },
-                                alwaysShowLabel = isAlwaysShowLabel,
-                            )
+                                state = rememberTooltipState(),
+                                enableUserInput = !selected
+                            ) {
+                                val icon = if (selected) navItem.selectedIcon else navItem.unSelectedIcon
+                                NavigationRailItem(
+                                    label = { Text(stringResource(navItem.title)) },
+                                    icon = {
+                                        Icon(
+                                            icon,
+                                            contentDescription = stringResource(navItem.title)
+                                        )
+                                    },
+                                    selected = selected,
+                                    onClick = { navigator.navigate(navKey) },
+                                    alwaysShowLabel = isAlwaysShowLabel,
+                                )
+                            }
                         }
                     }
                 }

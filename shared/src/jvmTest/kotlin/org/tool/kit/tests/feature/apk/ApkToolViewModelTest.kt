@@ -19,6 +19,7 @@ import org.tool.kit.feature.signature.SigningCredentialsUi
 import org.tool.kit.shared.generated.resources.*
 import org.tool.kit.tests.support.AllPathsExist
 import org.tool.kit.tests.support.EmptyKeys
+import org.tool.kit.tests.support.TestSigningProfiles
 import org.tool.kit.utils.formatFileSize
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -183,6 +184,129 @@ class ApkToolViewModelTest {
             assertTrue(f.vm.uiState.value.validation.iconError)
         } finally { queries.forEach { it.second.complete(PathMetadata(false, false)) }; f.close() }
     }
+
+    @Test fun selectingSavedProfileRestoresAliasByNameWithSavingOffByDefault() = runTest {
+        val f = ToolFixture(StandardTestDispatcher(testScheduler))
+        val saved = SigningCredentials("/saved.jks", "saved store password", "second", "saved alias password")
+        val profile = SavedSigningProfile(saved.path, "second")
+        try {
+            f.profiles.save(saved)
+            fill(f.vm)
+            f.vm.onIntent(Refresh)
+            runCurrent()
+            assertFalse(f.preferences.state.value.saveSigningProfiles)
+            assertEquals(listOf(profile), f.vm.uiState.value.savedSigningProfiles)
+
+            f.vm.onIntent(SigningProfileSelected(profile))
+            runCurrent()
+            val credentials = f.vm.uiState.value.form.credentials
+            assertEquals(saved.path, credentials.path)
+            assertEquals(saved.storePassword, credentials.storePassword)
+            assertEquals(saved.alias, credentials.aliases?.getOrNull(credentials.aliasIndex))
+            assertEquals(saved.aliasPassword, credentials.aliasPassword)
+            assertEquals(true, f.vm.uiState.value.validation.credentials.aliasPasswordValid)
+
+            f.vm.onIntent(AliasPasswordChanged("new alias password"))
+            runCurrent()
+            f.vm.onIntent(Submit)
+            runCurrent()
+            f.pipeline.pending.single().complete(Unit)
+            runCurrent()
+            assertEquals(listOf(saved), f.profiles.saves)
+            assertEquals(listOf(profile), f.vm.uiState.value.savedSigningProfiles)
+        } finally { f.close() }
+    }
+
+    @Test fun saveSigningProfilesOnlySavesAfterVerifiedSuccessfulOptionalSigning() = runTest {
+        val f = ToolFixture(StandardTestDispatcher(testScheduler))
+        try {
+            runCurrent()
+            f.preferences.change(PreferenceChange.SaveSigningProfiles(true))
+
+            // 1. enableSign = false does not save
+            f.vm.onIntent(OutputPathChanged("/output"))
+            runCurrent()
+            f.vm.onIntent(Submit); runCurrent()
+            f.pipeline.pending.last().complete(Unit); runCurrent()
+            assertTrue(f.profiles.saves.isEmpty())
+
+            // 2. enableSign = true + SignApkOutcome.Failure does not save
+            fill(f.vm); runCurrent()
+            f.pipeline.signResult = SignApkOutcome.Failure("wrong password")
+            f.vm.onIntent(Submit); runCurrent()
+            f.pipeline.pending.last().complete(Unit); runCurrent()
+            assertTrue(f.profiles.saves.isEmpty())
+
+            // 3. enableSign = true + SignApkOutcome.Success(outputExists = false) does not save
+            f.pipeline.signResult = SignApkOutcome.Success("absent.apk", false)
+            f.vm.onIntent(Submit); runCurrent()
+            f.pipeline.pending.last().complete(Unit); runCurrent()
+            assertTrue(f.profiles.saves.isEmpty())
+
+            // 4. enableSign = true + SignApkOutcome.Success(outputExists = true) saves credentials
+            f.pipeline.signResult = SignApkOutcome.Success("signed.apk", true)
+            f.vm.onIntent(Submit); runCurrent()
+            f.pipeline.pending.last().complete(Unit); runCurrent()
+            val expected = SigningCredentials("/key.jks", "store", "first", "key")
+            assertEquals(listOf(expected), f.profiles.saves)
+            assertEquals(listOf(SavedSigningProfile("/key.jks", "first")), f.vm.uiState.value.savedSigningProfiles)
+        } finally { f.close() }
+    }
+
+    @Test fun inFlightProfileSelectionBlocksSubmitAndIsCancelledByEditsOrToggle() = runTest {
+        val selection = CompletableDeferred<SigningCredentials?>()
+        val saved = SigningCredentials("/saved.jks", "store", "second", "alias")
+        val f = ToolFixture(StandardTestDispatcher(testScheduler), overrideProfiles = object : SigningProfileRepository by TestSigningProfiles() {
+            override suspend fun load(profile: SavedSigningProfile) = withContext(NonCancellable) { selection.await() }
+        })
+        val events = mutableListOf<AppEffect>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { f.effects.effects.toList(events) }
+        try {
+            runCurrent()
+            f.vm.onIntent(OutputPathChanged("/output"))
+            f.vm.onIntent(EnableSignChanged(true))
+            f.vm.onIntent(SigningProfileSelected(SavedSigningProfile(saved.path, "second")))
+            runCurrent()
+            assertTrue(f.vm.uiState.value.validation.profilePending)
+
+            f.vm.onIntent(Submit); runCurrent()
+            assertEquals(UiMessage.Resource(Res.string.check_error), events.last().snackbar.message)
+            assertTrue(f.pipeline.requests.isEmpty())
+
+            f.vm.onIntent(KeyPathChanged("/new.jks"))
+            selection.complete(saved)
+            runCurrent()
+            assertEquals(SigningCredentialsUi(path = "/new.jks"), f.vm.uiState.value.form.credentials)
+            assertFalse(f.vm.uiState.value.validation.profilePending)
+
+            f.vm.onIntent(SigningProfileSelected(SavedSigningProfile(saved.path, "second")))
+            runCurrent()
+            f.vm.onIntent(EnableSignChanged(false))
+            runCurrent()
+            assertEquals(SigningCredentialsUi(), f.vm.uiState.value.form.credentials)
+            assertFalse(f.vm.uiState.value.validation.profilePending)
+        } finally { selection.complete(null); f.close() }
+    }
+
+    @Test fun savingProfileFailureReportsSaveErrorWithOutputActionAndClearsBusy() = runTest {
+        val f = ToolFixture(StandardTestDispatcher(testScheduler), overrideProfiles = object : SigningProfileRepository by TestSigningProfiles() {
+            override suspend fun save(credentials: SigningCredentials): List<SavedSigningProfile> = error("Unavailable credential store")
+        })
+        val events = mutableListOf<AppEffect>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { f.effects.effects.toList(events) }
+        try {
+            f.preferences.change(PreferenceChange.SaveSigningProfiles(true))
+            fill(f.vm)
+            runCurrent()
+            f.vm.onIntent(Submit)
+            runCurrent()
+            f.pipeline.pending.single().complete(Unit)
+            runCurrent()
+            assertEquals(UiMessage.Resource(Res.string.apk_signed_profile_save_failed), events.single().snackbar.message)
+            assertEquals(SnackbarAction.OpenDirectory("/output/中文 Empty.apk"), events.single().snackbar.action)
+            assertFalse(f.vm.uiState.value.busy)
+        } finally { f.close() }
+    }
 }
 
 private class ToolPreferences : PreferencesRepository {
@@ -223,17 +347,18 @@ private class ToolFixture(dispatcher: TestDispatcher,
     }, keys: KeyStoreRepository = object : KeyStoreRepository by EmptyKeys {
         override suspend fun loadAliases(path: String, password: String) = listOf("first", "second")
         override suspend fun validateAliasPassword(path: String, storePassword: String, alias: String?, password: String) = true
-    }) : AutoCloseable {
+    }, overrideProfiles: SigningProfileRepository? = null) : AutoCloseable {
     val preferences = ToolPreferences()
     val effects = AppEffectSink()
     val pipeline = ToolPipeline()
+    val profiles = TestSigningProfiles()
     val store = ViewModelStore()
     val vm: ApkToolViewModel
     init {
         Dispatchers.setMain(dispatcher)
         vm = ApkToolViewModel(BuildApkUseCase(pipeline, SignApkUseCase { request ->
             pipeline.signRequests += request; pipeline.signResult
-        }, pipeline), preferences, storage, keys, effects, "huawei")
+        }, pipeline), preferences, storage, keys, effects, "huawei", overrideProfiles ?: profiles)
         store.put("apk-tool", vm)
     }
     override fun close() { store.clear(); effects.close(); Dispatchers.resetMain() }

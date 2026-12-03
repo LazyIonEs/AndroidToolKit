@@ -103,6 +103,28 @@ class SignatureInformationViewModelTest {
         }
     }
 
+    @Test fun failureWhileReplacingVerifiedResultPreservesPreviousResult() = runTest {
+        SignatureVmFixture(StandardTestDispatcher(testScheduler)).use { f ->
+            val events = mutableListOf<AppEffect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { f.effects.effects.toList(events) }
+            runCurrent()
+            f.vm.onIntent(VerifyApk("good.apk")); runCurrent()
+            f.repository.results[0].complete(Result.success(signatureFixture.copy(path = "good.apk"))); runCurrent()
+            assertEquals(VerificationPhase.Result, f.vm.uiState.value.phase)
+            assertEquals("good.apk", f.vm.uiState.value.result?.path)
+
+            f.vm.onIntent(VerifyApk("bad.apk")); runCurrent()
+            assertTrue(f.vm.uiState.value.busy)
+            assertEquals("good.apk", f.vm.uiState.value.result?.path)
+
+            f.repository.results[1].complete(Result.failure(Exception("broken"))); runCurrent()
+            assertEquals(VerificationPhase.Result, f.vm.uiState.value.phase)
+            assertFalse(f.vm.busy.value)
+            assertEquals("good.apk", f.vm.uiState.value.result?.path)
+            assertEquals(listOf<UiMessage>(UiMessage.Text("broken")), events.map { it.snackbar.message })
+        }
+    }
+
     @Test fun fourCopyFormatsAreExactAndEachNotificationWaitsForClipboardAcknowledgement() = runTest {
         SignatureVmFixture(StandardTestDispatcher(testScheduler)).use { f ->
             val events = mutableListOf<AppEffect>()

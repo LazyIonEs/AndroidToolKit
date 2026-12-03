@@ -2,6 +2,7 @@ package org.tool.kit.feature.cleaner
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -10,6 +11,10 @@ import kotlinx.coroutines.launch
 import org.tool.kit.domain.cleaner.CleanerCondition
 import org.tool.kit.domain.cleaner.CleanerRuleConfig
 import org.tool.kit.domain.cleaner.CleanerRuleGroup
+import org.tool.kit.domain.cleaner.CleanerTarget
+import org.tool.kit.domain.cleaner.CleanerWhitelistItem
+import org.tool.kit.domain.cleaner.isAbsoluteWhitelistPath
+import org.tool.kit.domain.cleaner.normalizeWhitelistPath
 import org.tool.kit.domain.cleaner.validateCleanerRules
 import org.tool.kit.domain.repository.CleanerRulesRepository
 import kotlin.uuid.Uuid
@@ -38,6 +43,8 @@ data class CleanerRulesUiState(
     val canSave get() = !loading && !saving && !unsupported && validation.valid
 }
 
+private val logger = KotlinLogging.logger("CleanerRules")
+
 class CleanerRulesViewModel(private val repository: CleanerRulesRepository) : ViewModel() {
     private val mutableState = MutableStateFlow(CleanerRulesUiState())
     val uiState = mutableState.asStateFlow()
@@ -48,9 +55,12 @@ class CleanerRulesViewModel(private val repository: CleanerRulesRepository) : Vi
         viewModelScope.launch {
             val snapshot = repository.awaitReady()
             mutableState.value = CleanerRulesUiState(
-                draft = snapshot.config.copy(rules = snapshot.config.rules.map {
-                    it.copy(conditions = it.conditions.toList())
-                }),
+                draft = snapshot.config.copy(
+                    rules = snapshot.config.rules.map {
+                        it.copy(conditions = it.conditions.toList())
+                    },
+                    whitelist = snapshot.config.whitelist.toList(),
+                ),
                 depthText = snapshot.config.maxDepth.toString(),
                 loading = false,
                 unsupported = snapshot.unsupportedVersion
@@ -154,6 +164,32 @@ class CleanerRulesViewModel(private val repository: CleanerRulesRepository) : Vi
         if (!uiState.value.saving) mutableState.update { it.copy(depthText = value) }
     }
 
+    fun addWhitelistItem(path: String, target: CleanerTarget) = addWhitelistItems(listOf(path), target)
+
+    fun addWhitelistItems(paths: List<String>, target: CleanerTarget) {
+        val normalized = paths.mapNotNull { raw ->
+            val path = normalizeWhitelistPath(raw)
+            path.takeIf { isAbsoluteWhitelistPath(it) }
+        }.distinct()
+        if (normalized.isEmpty()) return
+        edit { config ->
+            val existing = config.whitelist.map { normalizeWhitelistPath(it.path) }.toSet()
+            val added = normalized.filterNot { it in existing }.map { CleanerWhitelistItem(it, target) }
+            if (added.isEmpty()) config else config.copy(whitelist = config.whitelist + added)
+        }
+    }
+
+    fun removeWhitelistItem(path: String) {
+        val normalized = normalizeWhitelistPath(path)
+        edit { config ->
+            config.copy(whitelist = config.whitelist.filterNot { normalizeWhitelistPath(it.path) == normalized })
+        }
+    }
+
+    fun clearWhitelist() = edit { config ->
+        if (config.whitelist.isEmpty()) config else config.copy(whitelist = emptyList())
+    }
+
     fun restoreDefault() {
         edit { CleanerRuleConfig(revision = it.revision) }
         changeDepth("10")
@@ -169,7 +205,8 @@ class CleanerRulesViewModel(private val repository: CleanerRulesRepository) : Vi
                 mutableState.update { it.copy(saving = false, saved = true, tryRun = tryRun) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                logger.error(error) { "保存清理规则失败: tryRun=$tryRun" }
                 mutableState.update { it.copy(saving = false, saveFailed = true) }
             }
         }

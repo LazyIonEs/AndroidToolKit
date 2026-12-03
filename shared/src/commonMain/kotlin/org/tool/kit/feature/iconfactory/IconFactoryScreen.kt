@@ -20,16 +20,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,7 +68,8 @@ import org.jetbrains.compose.resources.stringResource
 import org.tool.kit.constant.ConfigConstant
 import org.tool.kit.feature.ui.FolderInput
 import org.tool.kit.feature.ui.StringInput
-import org.tool.kit.feature.ui.UploadAnimate
+import org.tool.kit.feature.ui.WorkspaceDropCanvas
+import org.tool.kit.feature.ui.WorkspaceDropOverlay
 import org.tool.kit.model.IconFactoryData
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.android_directory
@@ -73,6 +77,9 @@ import org.tool.kit.shared.generated.resources.close
 import org.tool.kit.shared.generated.resources.compress_custom
 import org.tool.kit.shared.generated.resources.compression_speed
 import org.tool.kit.shared.generated.resources.crazy
+import org.tool.kit.shared.generated.resources.drop_icon_import_title
+import org.tool.kit.shared.generated.resources.drop_icon_replace_title
+import org.tool.kit.shared.generated.resources.drop_icon_subtitle
 import org.tool.kit.shared.generated.resources.expand
 import org.tool.kit.shared.generated.resources.external_directory_name
 import org.tool.kit.shared.generated.resources.fast
@@ -100,20 +107,37 @@ fun IconFactoryScreen(
     pickIcon: () -> Unit,
     dragging: Boolean,
     target: androidx.compose.ui.draganddrop.DragAndDropTarget,
+    pickingOutput: Boolean = false,
+    pickingIcon: Boolean = false,
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+    val showDrop = dragging && !state.busy && !state.sheetOpen
     Box(Modifier.fillMaxSize().dragAndDropTarget(
         shouldStartDragAndDrop = { !state.busy && !state.sheetOpen }, target = target,
     )) {
-        IconFactoryWorkspace(state, inputImage, resultImages, onIntent, pickIcon)
-        UploadAnimate(dragging && !state.busy && !state.sheetOpen)
+        WorkspaceDropCanvas(
+            receded = showDrop && state.form.inputPath != null,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            IconFactoryWorkspace(state, inputImage, resultImages, onIntent, pickIcon, pickingIcon, dragging = showDrop)
+        }
+        WorkspaceDropOverlay(
+            visible = showDrop,
+            inPlaceEmpty = state.form.inputPath == null,
+            title = stringResource(if (state.form.inputPath != null) Res.string.drop_icon_replace_title else Res.string.drop_icon_import_title),
+            subtitle = stringResource(Res.string.drop_icon_subtitle),
+            formats = listOf("PNG", "JPG", "WEBP"),
+            icon = Icons.Rounded.AddPhotoAlternate,
+            modifier = Modifier.matchParentSize(),
+            overlayTestTag = "icon-drop-overlay",
+        )
         if (state.sheetOpen) {
             ModalBottomSheet(
                 modifier = Modifier.fillMaxHeight().align(Alignment.BottomEnd),
                 sheetState = sheetState,
                 onDismissRequest = { onIntent(IconFactoryIntent.SheetClosed) },
             ) {
-                IconFactorySetting(state.form, state.settings, state.draft, onIntent, pickOutput, sheetState)
+                IconFactorySetting(state.form, state.settings, state.draft, onIntent, pickOutput, sheetState, pickingOutput)
             }
         }
     }
@@ -122,7 +146,7 @@ fun IconFactoryScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun IconFactorySetting(form: IconFactoryForm, settings: IconFactoryData, draft: IconSettingsDraft,
-    onIntent: (IconFactoryIntent) -> Unit, pickOutput: () -> Unit, sheetState: SheetState) {
+    onIntent: (IconFactoryIntent) -> Unit, pickOutput: () -> Unit, sheetState: SheetState, pickingOutput: Boolean = false) {
     val scope = rememberCoroutineScope()
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(end = 14.dp),
@@ -134,6 +158,7 @@ private fun IconFactorySetting(form: IconFactoryForm, settings: IconFactoryData,
                 value = form.outputPath,
                 label = stringResource(Res.string.icon_output_path),
                 isError = false, onPickerRequest = pickOutput,
+                picking = pickingOutput,
                 onValueChange = { path ->
                     onIntent(IconFactoryIntent.OutputPathChanged(path))
                 })
@@ -239,7 +264,7 @@ fun Compression(iconFactoryData: IconFactoryData, draft: IconSettingsDraft, onIn
                 onCheckedChange = {
                     onIntent(IconFactoryIntent.LosslessChanged(index == 0))
                 },
-                colors = ToggleButtonDefaults.tonalToggleButtonColors(),
+                colors = FilledTonalToggleButtonDefaults.colors(),
                 modifier = Modifier.weight(1f),
                 shapes = when (index) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()

@@ -2,6 +2,7 @@ package org.tool.kit.feature.cleaner
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.jetbrains.compose.resources.getString
@@ -15,6 +16,8 @@ import org.tool.kit.domain.usecase.ScanBuildCachesUseCase
 import org.tool.kit.feature.app.*
 import org.tool.kit.shared.generated.resources.*
 import org.tool.kit.utils.formatFileSize
+
+private val logger = KotlinLogging.logger("Cleaner")
 
 /** 管理扫描、选择和删除的状态机，以操作版本隔离旧扫描、旧确认和迟到结果。 */
 class CleanerViewModel(
@@ -133,7 +136,8 @@ class CleanerViewModel(
                 storage.readCapacity()
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                logger.warn(error) { "刷新磁盘容量失败" }
                 null
             }
         }) { capacity -> if (capacity != null) _uiState.update { it.copy(capacity = capacity) } }
@@ -194,7 +198,8 @@ class CleanerViewModel(
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                logger.error(error) { "扫描构建缓存任务失败: root=$root" }
                 failed = true
             } finally {
                 if (id == operationId) {
@@ -240,8 +245,11 @@ class CleanerViewModel(
         fun releaseDeletion() {
             if (deletionLease.compareAndSet(true, false)) rules?.endDeletion()
         }
+        val startNanos = System.nanoTime()
+        logger.info { "开始批量删除构建缓存: selectedCount=${selected.size}, scanRoot=${state.scanRoot}" }
         operation = viewModelScope.launch {
             var releasedBytes = 0L
+            var deletedCount = 0
             var failures = 0
             // 记录尚未收到结果的项目；流中途失败时，这些项目仍需标为失败。
             val remaining = selected.map { it.path }.toMutableSet()
@@ -250,7 +258,12 @@ class CleanerViewModel(
                     currentCoroutineContext().ensureActive()
                     if (id != operationId) return@collect
                     remaining.remove(result.directory.path)
-                    if (result.deleted) releasedBytes += result.directory.bytes else failures++
+                    if (result.deleted) {
+                        deletedCount++
+                        releasedBytes += result.directory.bytes
+                    } else {
+                        failures++
+                    }
                     _uiState.update { current ->
                         current.copy(
                             items = if (result.deleted) {
@@ -266,7 +279,8 @@ class CleanerViewModel(
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                logger.error(error) { "批量删除构建缓存异常: remainingCount=${remaining.size}" }
                 failures += remaining.size
                 if (id == operationId) _uiState.update { current ->
                     current.copy(items = current.items.map {
@@ -281,6 +295,10 @@ class CleanerViewModel(
                     _uiState.update { it.copy(phase = CleanerPhase.Idle) }
                     refreshCapacity()
                 }
+            }
+            val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000
+            logger.info {
+                "批量删除构建缓存完成: selectedCount=${selected.size}, deletedCount=$deletedCount, failedCount=$failures, releasedBytes=$releasedBytes, elapsedMs=$elapsedMs"
             }
             val message = if (failures == 0) getString(
                 Res.string.cleanup_complete,

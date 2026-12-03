@@ -38,6 +38,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -52,6 +56,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.tool.kit.domain.apk.ApkAlignment
 import org.tool.kit.domain.apk.ApkExportedDeclaration
 import org.tool.kit.domain.apk.ApkFileCategory
+import org.tool.kit.feature.ui.AnimatedInlineVisibility
 import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.apk_info_alignment_fail
 import org.tool.kit.shared.generated.resources.apk_info_alignment_pass
@@ -111,12 +116,18 @@ internal fun ApkDetailSearch(
 
 @Composable
 internal fun ApkDetailCount(matches: Int, total: Int?) {
-    if (total != null) Text(
-        stringResource(Res.string.apk_info_detail_matches, matches, total),
-        Modifier.padding(vertical = 4.dp),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    var lastTotal by remember { mutableStateOf(total) }
+    if (total != null) lastTotal = total
+    AnimatedInlineVisibility(visible = total != null, label = "apk-detail-count") {
+        lastTotal?.let { count ->
+            Text(
+                stringResource(Res.string.apk_info_detail_matches, matches, count),
+                Modifier.padding(vertical = 4.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 @Composable

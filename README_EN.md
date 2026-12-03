@@ -8,8 +8,8 @@
 <a href="https://github.com/LazyIonEs/AndroidToolKit/actions"><img src="https://img.shields.io/github/actions/workflow/status/LazyIonEs/AndroidToolKit/build-release.yml"/></a>
 <a href="https://github.com/LazyIonEs/AndroidToolKit/releases/latest"><img src="https://img.shields.io/github/downloads/LazyIonEs/AndroidToolKit/total?color=orange"/></a>
 <a href="https://github.com/LazyIonEs/AndroidToolKit/releases/latest"><img src="https://img.shields.io/github/v/release/LazyIonEs/AndroidToolKit"/></a>
-<a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/kotlin-2.4.20-7a54f6"/></a>
-<a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/rust-1.98.1-black"/></a>
+<a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/kotlin-2.4.21-7a54f6"/></a>
+<a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/rust-1.100.1-black"/></a>
 </p>
 
 
@@ -152,7 +152,7 @@ This is a **Compose Desktop application** built and run on a computer. No Androi
 | Hardware | For development, 16 GB or more RAM, an SSD, and tens of GB of free space for Gradle / Cargo caches and packaging output are recommended; these are recommendations, not tested minimums |
 | JDK | **JDK 21**. Point `JAVA_HOME` to the JDK installation, add its `bin` directory to `PATH`, and set the IDE's Gradle JVM to 21. The release workflow uses JetBrains JDK 21 |
 | Rust | Install a stable Rust toolchain with working `cargo` and `rustc` commands. The project does not pin a Rust toolchain version; the minimum depends on the dependencies resolved by Cargo |
-| Gradle | Use the included Wrapper, currently **9.5.1**; no separate Gradle installation is needed |
+| Gradle | Use the included Wrapper, currently **9.9.3**; no separate Gradle installation is needed |
 | Kotlin / Compose | The build currently uses Kotlin **2.4.20** and the Compose Multiplatform plugin **1.12.1**, downloaded automatically by Gradle |
 | Other tools | Git, native build tools for your platform, and network access to Gradle, Maven, and Cargo dependency repositories |
 

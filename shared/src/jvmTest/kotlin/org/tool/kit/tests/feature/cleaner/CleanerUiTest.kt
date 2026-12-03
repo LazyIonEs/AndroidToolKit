@@ -100,7 +100,6 @@ class CleanerUiTest {
             waitUntil { vm.uiState.value.items.size == 1 }
             onNode(hasText("设置") and hasClickAction()).assertIsDisplayed()
             onNodeWithTag("cleaner-toolbar").assertDoesNotExist()
-            onAllNodesWithContentDescription("Lottie animation").assertCountEquals(0)
             onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
             runOnIdle { discoveries.trySend(b); discoveries.close() }
             waitUntil { vm.uiState.value.phase == CleanerPhase.Idle && vm.uiState.value.items.size == 2 }
@@ -116,7 +115,6 @@ class CleanerUiTest {
             // Use pointer input: a window-wide overlay would swallow this click.
             onNode(hasText("设置") and hasClickAction()).performTouchInput { click() }
             waitUntil { onAllNodesWithText("默认输出路径").fetchSemanticsNodes().isNotEmpty() }
-            onAllNodesWithContentDescription("Lottie animation").assertCountEquals(0)
             onNodeWithTag("cleaner-toolbar").assertDoesNotExist()
             onNode(hasText("签名信息") and hasClickAction()).performTouchInput { click() }
             onNode(hasText("缓存清理") and hasClickAction()).performTouchInput { click() }
@@ -129,7 +127,6 @@ class CleanerUiTest {
             runOnIdle { second.complete(DeleteBuildCacheResult(b, false, true, true)) }
             waitUntil { vm.uiState.value.phase == CleanerPhase.Idle }
             assertTrue(vm.uiState.value.items.single().deleteFailed)
-            onAllNodesWithContentDescription("Lottie animation").assertCountEquals(0)
             onNodeWithTag("cleaner-close-selection").performClick()
             onNode(hasText("设置") and hasClickAction()).assertExists()
             assertEquals(1, creations)

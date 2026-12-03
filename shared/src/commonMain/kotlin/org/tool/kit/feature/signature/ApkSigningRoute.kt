@@ -2,7 +2,6 @@ package org.tool.kit.feature.signature
 
 import androidx.compose.runtime.*
 import org.koin.compose.viewmodel.koinViewModel
-import org.tool.kit.feature.ui.FeaturePage
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.tool.kit.feature.ui.dragAndDropTarget
 import org.tool.kit.feature.ui.rememberFilePickerRequest
@@ -21,7 +20,17 @@ fun ApkSigningRoute(viewModel: ApkSigningViewModel = koinViewModel()) {
     val pickApk = rememberFilePickerRequest(FileSelectorType.APK) { viewModel.onIntent(ApkSigningIntent.ApkPathChanged(it)) }
     val pickOutput = rememberDirectoryPickerRequest { viewModel.onIntent(ApkSigningIntent.OutputPathChanged(it)) }
     val pickKey = rememberFilePickerRequest(FileSelectorType.KEY) { viewModel.onIntent(ApkSigningIntent.KeyPathChanged(it)) }
-    FeaturePage(busy = state.busy) {
-        ApkSigningScreen(state, viewModel.presets.items, viewModel::onIntent, pickApk, pickOutput, pickKey, dragging, target)
-    }
+    ApkSigningScreen(
+        state,
+        viewModel.presets.items,
+        viewModel::onIntent,
+        pickApk::launch,
+        pickOutput::launch,
+        pickKey::launch,
+        dragging,
+        target,
+        pickingApk = pickApk.loading,
+        pickingOutput = pickOutput.loading,
+        pickingKey = pickKey.loading,
+    )
 }

@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import org.tool.kit.feature.ui.FeaturePage
 import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.geometry.Offset
@@ -50,9 +49,7 @@ class SignatureInformationEmptyStateUiTest {
                     CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
                         AppTheme(dark) {
                             Surface(Modifier.fillMaxSize().testTag("signature-test-page")) {
-                                FeaturePage(busy = state.busy, useDarkTheme = dark) {
-                                    SignatureInformationScreen(state, intents::add, { picks++ }, dragging, target)
-                                }
+                                SignatureInformationScreen(state, intents::add, { picks++ }, dragging, target)
                             }
                         }
                     }
@@ -72,7 +69,7 @@ class SignatureInformationEmptyStateUiTest {
                     assertEquals(720f, root.width)
                     assertEquals(572f, root.height)
                     onNodeWithTag("signature-pick-file").assertIsDisplayed().assertIsEnabled()
-                    onNodeWithContentDescription("Lottie animation").assertDoesNotExist()
+                    onNodeWithTag("file-drop-overlay").assertDoesNotExist()
                     val hint = onNodeWithTag("signature-keystore-hint").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
                     val lowerCard = onNodeWithTag("signature-verification-card").fetchSemanticsNode().boundsInRoot
                     assertTrue(hint.top >= lowerCard.bottom + 12f, "The footer must have its own vertical space")
@@ -125,8 +122,8 @@ class SignatureInformationEmptyStateUiTest {
                     runOnIdle { dragging = true }
                     mainClock.advanceTimeBy(600)
                     onNodeWithTag("signature-drop-animation").assertIsDisplayed()
-                    onAllNodesWithContentDescription("Lottie animation").assertCountEquals(1)
-                    onNodeWithContentDescription("Lottie animation").assertIsDisplayed()
+                    onNodeWithTag("file-drop-overlay").assertIsDisplayed()
+                    onNodeWithText(if (english) "Release to verify signature" else "松开即可校验签名").assertIsDisplayed()
                     val overlay = onNodeWithTag("signature-drop-animation").fetchSemanticsNode().boundsInRoot
                     assertEquals(720f, overlay.width)
                     assertEquals(572f, overlay.height)
@@ -137,22 +134,23 @@ class SignatureInformationEmptyStateUiTest {
                     capture(if (theme) "drop-dark" else "drop-light")
                     runOnIdle { dragging = false }
                     mainClock.advanceTimeBy(600)
-                    onNodeWithContentDescription("Lottie animation").assertDoesNotExist()
+                    onNodeWithTag("file-drop-overlay").assertDoesNotExist()
                     onNodeWithText(heading).assertIsDisplayed()
 
-                    // Loading is supplied by the same FeaturePage used in the production route.
-                    // A stale drag flag must not leave a second animation above the busy overlay.
+                    // Loading swaps the import button in place while keeping the empty workspace visible and suppressing drop feedback.
                     runOnIdle { state = state.copy(phase = VerificationPhase.Loading); dragging = true }
                     mainClock.advanceTimeBy(600)
                     onNodeWithTag("signature-drop-animation").assertDoesNotExist()
-                    onNodeWithTag("signature-empty").assertDoesNotExist()
+                    onNodeWithTag("file-drop-overlay").assertDoesNotExist()
+                    onNodeWithTag("signature-empty").assertIsDisplayed()
+                    onNodeWithTag("signature-pick-file-loading").assertIsDisplayed()
                     onNodeWithTag("signature-pick-file").assertDoesNotExist()
-                    onAllNodesWithContentDescription("Lottie animation").assertCountEquals(1)
-                    onNodeWithContentDescription("Lottie animation").assertIsDisplayed()
                     capture(if (theme) "loading-dark" else "loading-light")
                     runOnIdle { state = SignatureInformationUiState(); dragging = false }
                     mainClock.advanceTimeBy(600)
-                    onNodeWithContentDescription("Lottie animation").assertDoesNotExist()
+                    onNodeWithTag("file-drop-overlay").assertDoesNotExist()
+                    onNodeWithTag("signature-pick-file-loading").assertDoesNotExist()
+                    onNodeWithTag("signature-pick-file").assertIsDisplayed()
                     onNodeWithText(heading).assertIsDisplayed()
                     mainClock.autoAdvance = true
                 }

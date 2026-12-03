@@ -1,5 +1,6 @@
 package org.tool.kit.data.process
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runInterruptible
 import org.tool.kit.core.process.*
@@ -10,6 +11,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
+private val logger = KotlinLogging.logger("ProcessRunner")
+private const val STDERR_LOG_LIMIT = 500
+
 /** Owns the child process and all three pipes until execution or cancellation has been reaped. */
 class JvmProcessRunner(private val io: CoroutineDispatcher) : ProcessRunner {
     /**
@@ -19,6 +23,9 @@ class JvmProcessRunner(private val io: CoroutineDispatcher) : ProcessRunner {
     override suspend fun run(request: ProcessRequest): ProcessResult = runInterruptible(io) {
         require(request.timeoutMillis > 0)
         require(request.outputLimitBytes > 0)
+        val startNanos = System.nanoTime()
+        val argsSummary = request.arguments.joinToString(" ")
+        logger.debug { "启动外部进程: executable=${request.executable}, args=[$argsSummary]" }
         val process = ProcessBuilder(listOf(request.executable) + request.arguments)
             .directory(request.workingDirectory?.let(::File)).start()
         val descendants = linkedSetOf<ProcessHandle>()
@@ -62,7 +69,20 @@ class JvmProcessRunner(private val io: CoroutineDispatcher) : ProcessRunner {
             }
         }
         val truncated = stdout.truncated || stderr.truncated
-        ProcessResult(if (truncated) 255 else code, stdout.text(), stderr.text(), timedOut, truncated)
+        val finalCode = if (truncated) 255 else code
+        val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000
+        val stderrText = stderr.text()
+        if (timedOut || truncated || finalCode != 0) {
+            val stderrPreview = stderrText.trim().take(STDERR_LOG_LIMIT)
+            logger.warn {
+                "外部进程异常结束: executable=${request.executable}, args=[$argsSummary], exitCode=$finalCode, timedOut=$timedOut, truncated=$truncated, elapsedMs=$elapsedMs, stderr=$stderrPreview"
+            }
+        } else {
+            logger.debug {
+                "外部进程执行完成: executable=${request.executable}, exitCode=$finalCode, elapsedMs=$elapsedMs"
+            }
+        }
+        ProcessResult(finalCode, stdout.text(), stderrText, timedOut, truncated)
     }
 
     /** 持续读取到 EOF；达到保留上限后仍排空管道，防止子进程因写满缓冲区而挂起。 */

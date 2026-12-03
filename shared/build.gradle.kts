@@ -12,18 +12,18 @@ plugins {
 }
 
 // Build properties
-val kitVersion: String by project
-val kitPackageName: String by project
-val kitDescription: String by project
-val kitCopyright: String by project
-val kitVendor: String by project
-val kitLicenseFile: String by project
+val kitVersion = providers.gradleProperty("kitVersion").get()
+val kitPackageName = providers.gradleProperty("kitPackageName").get()
+val kitDescription = providers.gradleProperty("kitDescription").get()
+val kitCopyright = providers.gradleProperty("kitCopyright").get()
+val kitVendor = providers.gradleProperty("kitVendor").get()
+val kitLicenseFile = providers.gradleProperty("kitLicenseFile").get()
 
 // Rust configuration
 val linuxArmTarget = "aarch64-unknown-linux-gnu"
 val linuxX64Target = "x86_64-unknown-linux-gnu"
-val useCross = (properties.getOrDefault("useCross", "false") as String).toBoolean()
-val isLinuxAarch64 = (properties.getOrDefault("isLinuxAarch64", "false") as String).toBoolean()
+val useCross = providers.gradleProperty("useCross").map(String::toBoolean).getOrElse(false)
+val isLinuxAarch64 = providers.gradleProperty("isLinuxAarch64").map(String::toBoolean).getOrElse(false)
 
 // Generated source paths
 val rustGeneratedSource =
@@ -121,7 +121,8 @@ tasks.register("rustTasks") {
     dependsOn(generateRustBindings, copyRustLibrary)
 }
 
-val javaLanguageVersion = JavaLanguageVersion.of(21)
+val javaLanguageVersion = JavaLanguageVersion.of(25)
+val javaVendor = JvmVendorSpec.JETBRAINS
 
 // Group and version
 group = "org.tool.kit"
@@ -131,6 +132,7 @@ kotlin {
     // Java toolchain
     jvmToolchain {
         languageVersion.set(javaLanguageVersion)
+        vendor.set(javaVendor)
     }
 
     // Target configuration
@@ -155,13 +157,10 @@ kotlin {
             api(libs.compose.runtime.saveable)
             api(libs.compose.ui)
             api(libs.compose.foundation)
-            api(libs.compose.material)
             api(libs.compose.material3)
             api(libs.compose.components.resources)
             api(libs.compose.material.icons.extended.desktop)
             api(libs.compose.navigation3.ui)
-            api(libs.compose.adaptive)
-            api(libs.compose.adaptive.navigation3)
             api(libs.compose.savedstate.compose)
 
             // Lifecycle
@@ -184,9 +183,6 @@ kotlin {
             // UI components
             implementation(libs.markdown.renderer.jvm)
             implementation(libs.markdown.renderer.m3)
-            implementation(libs.compottie)
-            implementation(libs.compottie.dot)
-            implementation(libs.compottie.resources)
 
             // About libraries
             implementation(libs.about.libraries.core)
@@ -204,34 +200,9 @@ kotlin {
             implementation(libs.filekit.core)
             implementation(libs.filekit.dialogs)
             implementation(libs.filekit.dialogs.compose)
-            // IntelliJ utilities (with extensive exclusions)
-            implementation("com.jetbrains.intellij.platform:util:253.29346.308") {
-                exclude(group = "com.fasterxml", module = "aalto-xml")
-                exclude(group = "com.github.ben-manes.caffeine", module = "caffeine")
-                exclude(group = "com.intellij.platform", module = "kotlinx-coroutines-core-jvm")
-                exclude(group = "com.intellij.platform", module = "kotlinx-coroutines-debug")
-                exclude(group = "com.jetbrains.intellij.platform", module = "util-jdom")
-                exclude(group = "com.jetbrains.intellij.platform", module = "util-class-loader")
-                exclude(group = "com.jetbrains.intellij.platform", module = "util-xml-dom")
-                exclude(group = "commons-codec", module = "commons-codec")
-                exclude(group = "commons-io", module = "commons-io")
-                exclude(group = "net.java.dev.jna", module = "jna-platform")
-                exclude(group = "org.apache.commons", module = "commons-compress")
-                exclude(
-                    group = "org.jetbrains.intellij.deps.fastutil",
-                    module = "intellij-deps-fastutil"
-                )
-                exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
-                exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-serialization-core-jvm")
-                exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-serialization-json-jvm")
-                exclude(group = "org.lz4", module = "lz4-java")
-                exclude(group = "org.slf4j", module = "log4j-over-slf4j")
-                exclude(group = "oro", module = "oro")
-            }
 
             // HTTP transport (including Apache5) stays behind UpdateRepository.
             implementation(libs.ktor.client.core)
-            implementation(libs.ktor.client.cio)
             implementation(libs.ktor.client.apache5)
             implementation(libs.ktor.client.logging)
             implementation(libs.ktor.client.content.negotiation)
@@ -241,13 +212,16 @@ kotlin {
             implementation(libs.jna)
             // APK parsing, signing, templates and bundled JVM jars.
             implementation(libs.android.apksig)
-            implementation(libs.android.sdk.common)
+            implementation(libs.android.sdk.common.get().copy()) {
+                exclude(group = "org.jetbrains.kotlin", module = "kotlin-reflect")
+            }
             implementation(libs.google.guava)
             implementation(libs.android.binary.resources)
             implementation(libs.android.apkanalyzer.get().copy()) {
                 // Apktool supplies its Smali fork under the same com.android.tools.smali packages.
                 // Keep that complete set; Google's artifacts duplicate classes in the release JAR.
                 exclude(group = "com.android.tools.smali")
+                exclude(group = "org.jetbrains.kotlin", module = "kotlin-reflect")
             }
             implementation(libs.android.zipflinger)
             implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar"))))
@@ -255,7 +229,6 @@ kotlin {
             implementation(libs.apktool.lib)
 
             implementation(libs.asm)
-            implementation(compose.desktop.currentOs)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.coroutines.swing)
         }
@@ -279,7 +252,7 @@ kotlin {
 // Kotlin compiler options
 tasks.withType<KotlinCompile>().configureEach {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_21)
+        jvmTarget.set(JvmTarget.JVM_25)
         freeCompilerArgs.add("-opt-in=kotlin.RequiresOptIn")
     }
 }
@@ -309,7 +282,10 @@ val compileDomainBoundary = tasks.register<JavaExec>("compileDomainBoundary") {
     // Invoke the existing compiler directly so no application compiler plugins are inherited.
     classpath(configurations.named("kotlinCompilerClasspath"))
     mainClass.set("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler")
-    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(javaLanguageVersion) })
+    javaLauncher.set(javaToolchains.launcherFor {
+        languageVersion.set(javaLanguageVersion)
+        vendor.set(javaVendor)
+    })
     val destination = layout.buildDirectory.dir("architecture/domain-classes")
     val classpathReport = layout.buildDirectory.file("architecture/domain-classpath.txt")
     inputs.files(domainBoundarySources, domainBoundaryLibraries)
@@ -318,7 +294,7 @@ val compileDomainBoundary = tasks.register<JavaExec>("compileDomainBoundary") {
     doFirst {
         destination.get().asFile.deleteRecursively()
         destination.get().asFile.mkdirs()
-        setArgs(listOf("-no-stdlib", "-no-reflect", "-jvm-target", "21", "-classpath", domainBoundaryLibraries.asPath,
+        setArgs(listOf("-no-stdlib", "-no-reflect", "-jvm-target", "25", "-classpath", domainBoundaryLibraries.asPath,
             "-d", destination.get().asFile.absolutePath) + domainBoundarySources.files.sortedBy { it.path }.map { it.absolutePath })
     }
     doLast {
@@ -386,18 +362,4 @@ tasks.withType<Test>().configureEach {
     systemProperty("test.fixtureRoot", layout.buildDirectory.dir("test-fixtures").get().asFile.absolutePath)
     systemProperty("user.language", "zh")
     systemProperty("user.country", "CN")
-}
-
-// Reproducible AAR generation without changing desktop input fields.
-tasks.register<JavaExec>("generateValidationAar") {
-    group = "verification"
-    dependsOn("jvmMainClasses")
-    classpath(kotlin.targets["jvm"].compilations["main"].output.allOutputs, configurations["jvmRuntimeClasspath"])
-    mainClass.set("org.tool.kit.data.generator.JunkValidationCli")
-    maxHeapSize = "3g"
-    doFirst {
-        args(rootProject.file(providers.gradleProperty("junkOutput").getOrElse(layout.buildDirectory.dir("aar-validation/small").get().asFile.path)).absolutePath,
-            providers.gradleProperty("junkPackages").getOrElse("12"), providers.gradleProperty("junkActivities").getOrElse("1"),
-            providers.gradleProperty("junkSeed").getOrElse("20260922"), providers.gradleProperty("junkAars").getOrElse("1"))
-    }
 }

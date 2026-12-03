@@ -9,6 +9,7 @@ import org.jetbrains.skia.Image
 import org.junit.Test
 import org.tool.kit.domain.repository.StorageCapacity
 import org.tool.kit.feature.cleaner.*
+import org.tool.kit.model.Sequence
 import org.tool.kit.theme.AppTheme
 import java.io.File
 import java.util.Locale
@@ -37,6 +38,106 @@ class CleanerLayoutUiTest {
         assertEquals(listOf("/projects/app"), opened)
         onNodeWithContentDescription("收起项目详情").performClick()
         onNodeWithText(item.path).assertDoesNotExist()
+    }
+
+    @Test fun switchingSortAnimatesResultItems() = runDesktopComposeUiTest(width = 720, height = 572) {
+        val initialItems = listOf(
+            CleanerItemUi("large", "/projects/large/build", "large/build", 3000L, 1_700_000_000_000L, true, true),
+            CleanerItemUi("medium", "/projects/medium/build", "medium/build", 2000L, 1_700_000_000_000L, true, true),
+            CleanerItemUi("small", "/projects/small/build", "small/build", 1000L, 1_700_000_000_000L, true, true),
+        )
+        var state by mutableStateOf(
+            CleanerUiState(
+                scanRoot = "/projects",
+                items = initialItems,
+                sort = Sequence.SIZE_LARGE_TO_SMALL,
+            )
+        )
+        mainClock.autoAdvance = false
+        setContent {
+            AppTheme(false) {
+                CleanerScreen(state, { intent ->
+                    if (intent is CleanerIntent.SortChanged) {
+                        val sorted = when (intent.sort) {
+                            Sequence.SIZE_SMALL_TO_LARGE -> state.items.sortedBy { it.bytes }
+                            Sequence.SIZE_LARGE_TO_SMALL -> state.items.sortedByDescending { it.bytes }
+                            else -> state.items
+                        }
+                        state = state.copy(sort = intent.sort, items = sorted)
+                    }
+                }, {}, {})
+            }
+        }
+        mainClock.advanceTimeBy(500)
+
+        fun topOf(id: String) = onNodeWithTag("cleaner-result-$id").fetchSemanticsNode().boundsInRoot.top
+        val initialLargeTop = topOf("large")
+        val initialSmallTop = topOf("small")
+        assertTrue(initialLargeTop < initialSmallTop)
+
+        onNodeWithTag("cleaner-sort").performClick()
+        mainClock.advanceTimeBy(200)
+        onNodeWithText("大小（从小到大）").performClick()
+
+        var observedIntermediateFrame = false
+        repeat(20) {
+            mainClock.advanceTimeByFrame()
+            val currentLargeTop = topOf("large")
+            if (currentLargeTop > initialLargeTop + 1f && currentLargeTop < initialSmallTop - 1f) {
+                observedIntermediateFrame = true
+            }
+        }
+        assertTrue(observedIntermediateFrame, "Expected cleaner-result-large to animate between initial and final positions")
+
+        mainClock.advanceTimeBy(1000)
+        val finalLargeTop = topOf("large")
+        val finalSmallTop = topOf("small")
+        assertEquals(initialLargeTop, finalSmallTop, 1f)
+        assertEquals(initialSmallTop, finalLargeTop, 1f)
+        assertTrue(finalSmallTop < finalLargeTop)
+    }
+
+    @Test fun switchingSortOnLongListKeepsViewportAtTop() = runDesktopComposeUiTest(width = 720, height = 572) {
+        val initialItems = (24 downTo 0).map { index ->
+            CleanerItemUi(
+                id = "item-$index",
+                path = "/projects/item-$index/build",
+                displayPath = "item-$index/build",
+                bytes = (index + 1) * 1000L,
+                modifiedAt = 1_700_000_000_000L,
+                isDirectory = true,
+                exists = true,
+            )
+        }
+        var state by mutableStateOf(
+            CleanerUiState(
+                scanRoot = "/projects",
+                items = initialItems,
+                sort = Sequence.SIZE_LARGE_TO_SMALL,
+            )
+        )
+        setContent {
+            AppTheme(false) {
+                CleanerScreen(state, { intent ->
+                    if (intent is CleanerIntent.SortChanged) {
+                        val sorted = when (intent.sort) {
+                            Sequence.SIZE_SMALL_TO_LARGE -> state.items.sortedBy { it.bytes }
+                            Sequence.SIZE_LARGE_TO_SMALL -> state.items.sortedByDescending { it.bytes }
+                            else -> state.items
+                        }
+                        state = state.copy(sort = intent.sort, items = sorted)
+                    }
+                }, {}, {})
+            }
+        }
+
+        onNodeWithTag("cleaner-result-item-24").assertIsDisplayed()
+        onNodeWithTag("cleaner-sort").performClick()
+        onNodeWithText("大小（从小到大）").performClick()
+        waitForIdle()
+
+        onNodeWithTag("cleaner-result-item-0").assertIsDisplayed()
+        onNodeWithTag("cleaner-result-item-24").assertDoesNotExist()
     }
 
     @Test fun captureCompactCleanerStages() = captureStages(false)
@@ -114,7 +215,6 @@ class CleanerLayoutUiTest {
                     assertEquals(page.right - 16f, picker.right, 1f)
                     assertEquals(page.bottom - 16f, picker.bottom, 1f)
                     assertTrue(welcome.bottom < picker.top, "The welcome content must leave room for the floating action")
-                    onNodeWithContentDescription("Lottie animation").assertDoesNotExist()
                     val cards = (1..3).map { index ->
                         onNodeWithTag("cleaner-welcome-step-0$index").assertIsDisplayed()
                             .fetchSemanticsNode().boundsInRoot

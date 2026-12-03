@@ -2,7 +2,7 @@ package org.tool.kit.domain.cleaner
 
 enum class CleanerRuleIssue {
     NO_ENABLED_RULES, EMPTY_CONDITIONS, EMPTY_VALUE, INVALID_SIZE, NAME_SEPARATOR, ABSOLUTE_PATH,
-    INVALID_DEPTH, DIRECTORY_SIZE, INVALID_SCHEMA, INVALID_ID, SPACE_WARNING, BROAD_WARNING,
+    INVALID_DEPTH, DIRECTORY_SIZE, INVALID_SCHEMA, INVALID_ID, INVALID_WHITELIST, SPACE_WARNING, BROAD_WARNING,
     DUPLICATE_RULE, DUPLICATE_NAME,
 }
 
@@ -43,6 +43,11 @@ fun validateCleanerRules(config: CleanerRuleConfig): CleanerRuleValidation {
         if (config.rules.any { it.id.isBlank() } || config.rules.map { it.id }.distinct().size != config.rules.size) add(CleanerRuleIssue.INVALID_ID)
         // An incomplete disabled draft is allowed, but a folder can never have a size condition.
         if (config.rules.any { it.target == CleanerTarget.DIRECTORY && it.conditions.any { c -> c is CleanerCondition.FileSizeGreaterThan } }) add(CleanerRuleIssue.DIRECTORY_SIZE)
+        if (config.whitelist.any {
+                val path = normalizeWhitelistPath(it.path)
+                path.isEmpty() || !isAbsoluteWhitelistPath(path)
+            }
+        ) add(CleanerRuleIssue.INVALID_WHITELIST)
         config.rules.filter { it.enabled }.forEach { addAll(validateRule(it)) }
     }
     val warnings = buildList {

@@ -2,7 +2,6 @@ package org.tool.kit.feature.signature
 
 import androidx.compose.runtime.*
 import org.koin.compose.viewmodel.koinViewModel
-import org.tool.kit.feature.ui.FeaturePage
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.tool.kit.feature.ui.dragAndDropTarget
 import org.tool.kit.feature.ui.rememberFilePickerRequest
@@ -25,9 +24,14 @@ fun SignatureInformationRoute(viewModel: SignatureInformationViewModel = koinVie
     DisposableEffect(viewModel) {
         onDispose { viewModel.onIntent(SignatureInformationIntent.DismissPasswordDialog) }
     }
-    FeaturePage(busy = state.busy) {
-        SignatureInformationScreen(state, viewModel::onIntent, picker, dragging, target)
-    }
+    SignatureInformationScreen(
+        state,
+        viewModel::onIntent,
+        picker::launch,
+        dragging,
+        target,
+        pickingFile = picker.loading,
+    )
 }
 
 /** Called only after the platform has filtered the complete drop list for existence. */

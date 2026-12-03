@@ -1,6 +1,5 @@
 package org.tool.kit.tests.domain
 
-import com.intellij.openapi.util.text.StringUtil
 import java.nio.file.Files
 import kotlin.test.*
 import kotlinx.coroutines.*
@@ -90,8 +89,9 @@ class ReadApkInformationUseCaseTest {
         // Cover the line parser's whitespace-only and leading-space inputs.
         val text = "\r\n \r\n\t\rpackage: name='a'\n application: label='ignored'\r"
         assertEquals(
-            StringUtil.split(StringUtil.convertLineSeparators(text), "\n", true, true),
-            text.replace("\r\n", "\n").replace('\r', '\n').split('\n').filter { it.isNotEmpty() })
+            listOf(" ", "\t", "package: name='a'", " application: label='ignored'"),
+            text.replace("\r\n", "\n").replace('\r', '\n').split('\n').filter { it.isNotEmpty() },
+        )
     }
 
     @Test

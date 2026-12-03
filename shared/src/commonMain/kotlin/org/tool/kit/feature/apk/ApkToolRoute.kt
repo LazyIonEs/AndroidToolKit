@@ -8,7 +8,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.compose.viewmodel.koinViewModel
-import org.tool.kit.feature.ui.FeaturePage
 import org.tool.kit.feature.ui.dragAndDropTarget
 import org.tool.kit.feature.ui.rememberDirectoryPickerRequest
 import org.tool.kit.feature.ui.rememberFilePickerRequest
@@ -35,7 +34,16 @@ fun ApkToolRoute(viewModel: ApkToolViewModel = koinViewModel()) {
             ApkToolIntent.KeyPathChanged(it)
         )
     }
-    FeaturePage(busy = state.busy) {
-        ApkToolScreen(state, viewModel::onIntent, pickOutput, pickIcon, pickKey, dragging, target)
-    }
+    ApkToolScreen(
+        state,
+        viewModel::onIntent,
+        pickOutput::launch,
+        pickIcon::launch,
+        pickKey::launch,
+        dragging,
+        target,
+        pickingOutput = pickOutput.loading,
+        pickingIcon = pickIcon.loading,
+        pickingKey = pickKey.loading,
+    )
 }

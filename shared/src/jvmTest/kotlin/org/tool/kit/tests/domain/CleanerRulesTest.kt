@@ -86,9 +86,36 @@ class CleanerRulesTest {
     @Test fun scanRequestCopiesEnabledRulesAndNormalizesPersistedPaths() {
         val conditions = mutableListOf<CleanerCondition>(CleanerCondition.Text(CleanerTextField.RELATIVE_PATH, value = "app\\build"))
         val rules = mutableListOf(defaultBuildRule().copy(conditions = conditions), defaultBuildRule().copy(id = "disabled", enabled = false))
-        val request = CleanerScanRequest.from("root", CleanerRuleConfig(revision = 7, maxDepth = 3, includeHidden = false, rules = rules))
-        conditions.clear(); rules.clear()
+        val whitelist = mutableListOf(CleanerWhitelistItem(" /tmp/keep/ "), CleanerWhitelistItem("/tmp/keep", CleanerTarget.FILE))
+        val request = CleanerScanRequest.from("root", CleanerRuleConfig(revision = 7, maxDepth = 3, includeHidden = false, rules = rules, whitelist = whitelist))
+        conditions.clear(); rules.clear(); whitelist.clear()
         assertEquals(7, request.configRevision); assertEquals(3, request.maxDepth); assertFalse(request.includeHidden)
         assertEquals("app/build", (request.rules.single().conditions.single() as CleanerCondition.Text).value)
+        assertEquals(listOf(CleanerWhitelistItem("/tmp/keep")), request.whitelist)
+    }
+
+    @Test fun whitelistNormalizationAndValidationEnforceValidAbsolutePaths() {
+        assertEquals("/", normalizeWhitelistPath(" / "))
+        assertEquals("/tmp/keep", normalizeWhitelistPath(" /tmp/keep/ "))
+        assertEquals("C:\\", normalizeWhitelistPath("C:\\"))
+        assertEquals("C:\\work\\keep", normalizeWhitelistPath("C:\\work\\keep\\"))
+        assertTrue(isAbsoluteWhitelistPath("/tmp/keep"))
+        assertTrue(isAbsoluteWhitelistPath("C:\\work\\keep"))
+        assertTrue(isAbsoluteWhitelistPath("\\\\server\\share\\keep"))
+        assertFalse(isAbsoluteWhitelistPath(""))
+        assertFalse(isAbsoluteWhitelistPath("relative/path"))
+        assertFalse(isAbsoluteWhitelistPath("/tmp/\u0000bad"))
+
+        val invalidConfigs = listOf(
+            CleanerRuleConfig(whitelist = listOf(CleanerWhitelistItem(""))),
+            CleanerRuleConfig(whitelist = listOf(CleanerWhitelistItem("relative/build"))),
+            CleanerRuleConfig(whitelist = listOf(CleanerWhitelistItem("/tmp/\u0000bad"))),
+        )
+        for (config in invalidConfigs) {
+            val validation = validateCleanerRules(config)
+            assertFalse(validation.valid)
+            assertTrue(CleanerRuleIssue.INVALID_WHITELIST in validation.errors)
+        }
+        assertTrue(validateCleanerRules(CleanerRuleConfig(whitelist = listOf(CleanerWhitelistItem("/tmp/keep/")))).valid)
     }
 }

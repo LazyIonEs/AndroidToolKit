@@ -10,11 +10,14 @@ import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.draganddrop.DragData
 import androidx.compose.ui.draganddrop.dragData
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import org.tool.kit.platform.DesktopFileSelection
 import kotlin.io.path.pathString
+
+private val logger = KotlinLogging.logger("DesktopDragAndDrop")
 
 /** 同步应答桌面拖放协议，再异步检查整批文件并回到页面协程发布结果。 */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -35,6 +38,7 @@ actual fun dragAndDropTarget(dragging: (Boolean) -> Unit, onFinish: (Result<List
                 currentDragging(false)
                 val data = event.dragData()
                 if (data !is DragData.FilesList) {
+                    logger.warn { "拖放数据不包含文件列表: dataType=${data::class.simpleName}" }
                     currentOnFinish(Result.failure(Throwable("file list not obtained")))
                     return false
                 }
@@ -45,6 +49,7 @@ actual fun dragAndDropTarget(dragging: (Boolean) -> Unit, onFinish: (Result<List
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        logger.warn(e) { "解析拖放文件路径失败: count=${candidates.size}" }
                         Result.failure(e)
                     }
                     currentOnFinish(result)

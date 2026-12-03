@@ -1,13 +1,21 @@
 package org.tool.kit.tests.data
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.sun.net.httpserver.HttpServer
+import io.ktor.client.HttpClient
 import java.net.InetSocketAddress
+import java.nio.channels.ClosedSelectorException
 import java.util.concurrent.Executors
 import kotlin.test.*
 import kotlinx.coroutines.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.slf4j.LoggerFactory
+import org.tool.kit.data.source.createDesktopHttpClient
 import org.tool.kit.data.source.update.*
 import org.tool.kit.data.source.update.Asset
 import org.tool.kit.shared.generated.resources.*
@@ -31,20 +39,22 @@ class UpdateTransportTest {
                 try { exchange.responseBody.use { it.write(payload.copyOf(1024)) } } catch (_: Exception) { exchange.close() }
             }
             server.start()
-            val root = temporary.root.resolve("nested output with spaces")
-            val file = root.resolve("installer.bin")
-            val known = mutableListOf<Pair<Long, Long>>()
-            assertTrue(downloadUpdateFile(Dispatchers.IO, server.url("known"), file) { a, b -> known += a to b }.isSuccess)
-            assertContentEquals(payload, file.readBytes())
-            assertTrue(known.isNotEmpty())
-            assertTrue(known.all { it.second == payload.size.toLong() })
-            val unknown = mutableListOf<Pair<Long, Long>>()
-            assertTrue(downloadUpdateFile(Dispatchers.IO, server.url("unknown"), file) { a, b -> unknown += a to b }.isSuccess)
-            assertContentEquals(payload, file.readBytes())
-            assertTrue(unknown.isNotEmpty())
-            assertTrue(unknown.all { it == (0L to 0L) }, "Preserve the old transport's unknown-length counters")
-            assertFalse(downloadUpdateFile(Dispatchers.IO, server.url("broken"), file) { _, _ -> }.isSuccess)
-            assertFalse(file.exists(), "Failed partial output is deleted by the original error mapping")
+            withClient { client ->
+                val root = temporary.root.resolve("nested output with spaces")
+                val file = root.resolve("installer.bin")
+                val known = mutableListOf<Pair<Long, Long>>()
+                assertTrue(downloadUpdateFile(Dispatchers.IO, client, server.url("known"), file) { a, b -> known += a to b }.isSuccess)
+                assertContentEquals(payload, file.readBytes())
+                assertTrue(known.isNotEmpty())
+                assertTrue(known.all { it.second == payload.size.toLong() })
+                val unknown = mutableListOf<Pair<Long, Long>>()
+                assertTrue(downloadUpdateFile(Dispatchers.IO, client, server.url("unknown"), file) { a, b -> unknown += a to b }.isSuccess)
+                assertContentEquals(payload, file.readBytes())
+                assertTrue(unknown.isNotEmpty())
+                assertTrue(unknown.all { it == (0L to 0L) }, "Preserve the old transport's unknown-length counters")
+                assertFalse(downloadUpdateFile(Dispatchers.IO, client, server.url("broken"), file) { _, _ -> }.isSuccess)
+                assertFalse(file.exists(), "Failed partial output is deleted by the original error mapping")
+            }
         }
     }
 
@@ -63,16 +73,18 @@ class UpdateTransportTest {
                 exchange.responseBody.use { it.write(finalBytes) }
             }
             server.start()
-            val file = temporary.root.resolve("cancel retry.bin")
-            val started = CompletableDeferred<Unit>()
-            val job = launch {
-                downloadUpdateFile(Dispatchers.IO, server.url("slow"), file) { downloaded, _ -> if (downloaded > 0) started.complete(Unit) }
-                fail("Cancellation must propagate rather than becoming a network failure")
+            withClient { client ->
+                val file = temporary.root.resolve("cancel retry.bin")
+                val started = CompletableDeferred<Unit>()
+                val job = launch {
+                    downloadUpdateFile(Dispatchers.IO, client, server.url("slow"), file) { downloaded, _ -> if (downloaded > 0) started.complete(Unit) }
+                    fail("Cancellation must propagate rather than becoming a network failure")
+                }
+                withTimeout(15_000) { started.await(); job.cancelAndJoin() }
+                assertTrue(job.isCancelled)
+                assertTrue(downloadUpdateFile(Dispatchers.IO, client, server.url("retry"), file) { _, _ -> }.isSuccess)
+                assertContentEquals(finalBytes, file.readBytes())
             }
-            withTimeout(15_000) { started.await(); job.cancelAndJoin() }
-            assertTrue(job.isCancelled)
-            assertTrue(downloadUpdateFile(Dispatchers.IO, server.url("retry"), file) { _, _ -> }.isSuccess)
-            assertContentEquals(finalBytes, file.readBytes())
         }
     }
 
@@ -90,16 +102,57 @@ class UpdateTransportTest {
                 exchange.sendResponseHeaders(200, body.size.toLong()); exchange.responseBody.use { it.write(body) }
             }
             server.start()
-            val quota = checkUpdateTransport(Dispatchers.IO, server.url("quota"))
-            assertFalse(quota.isSuccess)
-            assertEquals(Res.string.check_update_remaining_tips, quota.msg)
-            // The io.ktor.http.headers builder constructs a detached Headers value.
-            // Preserve the actual wire behavior; fixing the request headers is a separate change.
-            assertEquals(listOf("application/json"), receivedHeaders["accept"])
-            assertNull(receivedHeaders["x-github-api-version"])
-            val malformed = checkUpdateTransport(Dispatchers.IO, server.url("malformed"))
-            assertFalse(malformed.isSuccess)
-            assertEquals(Res.string.network_error, malformed.msg)
+            withClient { client ->
+                val quota = checkUpdateTransport(Dispatchers.IO, client, server.url("quota"))
+                assertFalse(quota.isSuccess)
+                assertEquals(Res.string.check_update_remaining_tips, quota.msg)
+                // The io.ktor.http.headers builder constructs a detached Headers value.
+                // Preserve the actual wire behavior; fixing the request headers is a separate change.
+                assertEquals(listOf("application/json"), receivedHeaders["accept"])
+                assertNull(receivedHeaders["x-github-api-version"])
+                val malformed = checkUpdateTransport(Dispatchers.IO, client, server.url("malformed"))
+                assertFalse(malformed.isSuccess)
+                assertEquals(Res.string.network_error, malformed.msg)
+            }
+        }
+    }
+
+    @Test fun closingSharedClientAfterRequestsSuppressesClosedSelectorErrorLogs() = runBlocking {
+        val apacheLogger = LoggerFactory.getLogger("org.apache.hc.client5.http.impl.async") as Logger
+        val desktopLogger = LoggerFactory.getLogger("DesktopHttpClient") as Logger
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        apacheLogger.addAppender(appender)
+        desktopLogger.addAppender(appender)
+        try {
+            withServer { server ->
+                server.createContext("/quota") { exchange ->
+                    exchange.responseHeaders.add("x-ratelimit-remaining", "0")
+                    exchange.sendResponseHeaders(200, -1)
+                    exchange.close()
+                }
+                server.start()
+                val client = createDesktopHttpClient()
+                try {
+                    val result = checkUpdateTransport(Dispatchers.IO, client, server.url("quota"))
+                    assertFalse(result.isSuccess)
+                } finally {
+                    client.close()
+                    client.coroutineContext[Job]?.join()
+                    delay(100)
+                }
+            }
+            val closedSelectorErrors = appender.list.filter { event ->
+                event.level == Level.ERROR &&
+                    event.throwableProxy?.className == ClosedSelectorException::class.java.name
+            }
+            assertTrue(
+                closedSelectorErrors.isEmpty(),
+                "Expected zero ClosedSelectorException error logs on shutdown, got: $closedSelectorErrors",
+            )
+        } finally {
+            apacheLogger.detachAppender(appender)
+            desktopLogger.detachAppender(appender)
+            appender.stop()
         }
     }
 
@@ -115,6 +168,15 @@ class UpdateTransportTest {
         assertFalse("2.beta".isNewVersion("2.1"))
     }
 
+    private suspend fun withClient(block: suspend (HttpClient) -> Unit) {
+        val client = createDesktopHttpClient()
+        try {
+            block(client)
+        } finally {
+            client.close()
+            client.coroutineContext[Job]?.join()
+        }
+    }
     private suspend fun withServer(block: suspend (HttpServer) -> Unit) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val executor = Executors.newCachedThreadPool()

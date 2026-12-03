@@ -42,8 +42,16 @@ class SignatureInformationViewModel(
         addCloseable {
             aliasesValidation.reset()
             verificationRequest.cancel()
-            _uiState.update { it.copy(passwordDialog = null,
-                phase = if (it.busy) VerificationPhase.Idle else it.phase) }
+            _uiState.update {
+                it.copy(
+                    passwordDialog = null,
+                    phase = if (it.busy) {
+                        if (it.result != null) VerificationPhase.Result else VerificationPhase.Idle
+                    } else {
+                        it.phase
+                    },
+                )
+            }
         }
         viewModelScope.launch { aliasesValidation.state.collect { aliases ->
             _uiState.update { state -> state.copy(passwordDialog = state.passwordDialog?.copy(
@@ -101,16 +109,33 @@ class SignatureInformationViewModel(
     /** 启动最新一次校验，统一管理加载状态、结果映射和失败通知。 */
     private fun verify(path: String, isApk: Boolean, block: suspend () -> Result<SignatureVerification>) {
         val id = ++operationId
-        _uiState.update { it.copy(phase = VerificationPhase.Loading, result = null, inputFile = path) }
+        _uiState.update {
+            it.copy(
+                phase = VerificationPhase.Loading,
+                inputFile = if (it.result == null) path else it.inputFile,
+            )
+        }
         verificationRequest.launch(block = {
             try { block() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { Result.failure(error) }
         }) { outcome ->
             outcome.fold(onSuccess = { result ->
-                _uiState.update { it.copy(phase = VerificationPhase.Result, result = result.toUi()) }
+                _uiState.update {
+                    it.copy(
+                        phase = VerificationPhase.Result,
+                        result = result.toUi(),
+                        inputFile = path,
+                    )
+                }
             }, onFailure = { error ->
-                _uiState.update { it.copy(phase = VerificationPhase.Idle, result = null) }
+                _uiState.update {
+                    if (it.result != null) {
+                        it.copy(phase = VerificationPhase.Result)
+                    } else {
+                        it.copy(phase = VerificationPhase.Idle, result = null)
+                    }
+                }
                 notify(error.message?.let(UiMessage::Text) ?: UiMessage.Resource(
                     if (isApk) Res.string.apk_signature_verification_failed else Res.string.signature_verification_failed), id)
             })

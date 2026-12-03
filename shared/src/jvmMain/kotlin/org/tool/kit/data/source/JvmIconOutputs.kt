@@ -1,5 +1,6 @@
 package org.tool.kit.data.source
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -8,6 +9,8 @@ import org.tool.kit.domain.repository.IconOutputs
 import org.tool.kit.domain.repository.IconOutputSession
 import java.io.File
 import java.io.IOException
+
+private val logger = KotlinLogging.logger("IconFactory")
 
 class JvmIconOutputs(private val io: CoroutineDispatcher) : IconOutputs {
     /** 串行管理一次完整图标输出，避免多个窗口同时覆盖同名目标或缩放临时文件。 */
@@ -37,6 +40,7 @@ class JvmIconOutputs(private val io: CoroutineDispatcher) : IconOutputs {
                         // Never remove its parent directory or any final/previously completed image.
                         if (reserved) withContext(NonCancellable) {
                             if (temporary.exists() && !temporary.delete()) {
+                                logger.warn { "清理临时图标文件失败: path=${temporary.path}" }
                                 throw IOException("Cannot clean temporary icon: ${temporary.path}")
                             }
                         }

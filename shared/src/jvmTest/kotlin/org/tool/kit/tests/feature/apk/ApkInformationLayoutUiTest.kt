@@ -141,7 +141,8 @@ class ApkInformationLayoutUiTest {
             runOnIdle { dragging = true }
             mainClock.advanceTimeBy(500)
             assertEquals(onNodeWithTag("apk-information-page").fetchSemanticsNode().boundsInRoot, onNodeWithTag("apk-drop-animation").fetchSemanticsNode().boundsInRoot)
-            onNodeWithContentDescription("Lottie animation").assertIsDisplayed()
+            onNodeWithTag("file-drop-overlay").assertIsDisplayed()
+            onNodeWithText("松开以替换当前 APK").assertIsDisplayed()
             onNodeWithTag("apk-pick-file").performClick()
             onNodeWithTag("apk-tab-${(page + 1) % 5}").performClick()
             onNodeWithTag("apk-tab-$page").assertIsSelected()
@@ -152,7 +153,7 @@ class ApkInformationLayoutUiTest {
         onNodeWithTag("apk-pick-file").performClick(); assertEquals(1, picks)
     }
 
-    @Test fun loadingUsesSharedAnimationAndLeavesStatusUncovered() = runDesktopComposeUiTest(width = 800, height = 600) {
+    @Test fun loadingTransitionsButtonsInPlaceWithoutLottieOverlay() = runDesktopComposeUiTest(width = 800, height = 600) {
         var state by mutableStateOf(ApkInformationUiState())
         var dragging by mutableStateOf(false)
         setContent { AppTheme(true) { ApkInformationScreen(state, true, {}, {}, dragging, target) } }
@@ -161,10 +162,22 @@ class ApkInformationLayoutUiTest {
         assertEquals(position, onNodeWithTag("apk-pick-file").fetchSemanticsNode().boundsInRoot)
         runOnIdle { state = ApkInformationUiState(ApkInformationPhase.Loading, "/Downloads/example.apk") }; mainClock.advanceTimeBy(600)
         onNodeWithTag("apk-drop-animation").assertDoesNotExist()
-        onNodeWithTag("apk-loading-animation").assertIsDisplayed()
-        onNodeWithContentDescription("Lottie animation").assertIsDisplayed()
+        onNodeWithTag("file-drop-overlay").assertDoesNotExist()
+        onNodeWithTag("apk-pick-file-loading").assertIsDisplayed()
         onNodeWithTag("apk-pick-file").assertDoesNotExist()
-        assertTrue(onNodeWithTag("apk-loading-animation").fetchSemanticsNode().boundsInRoot.bottom < onNodeWithText("example.apk").fetchSemanticsNode().boundsInRoot.top)
+        runOnIdle {
+            dragging = false
+            state = ApkInformationUiState(ApkInformationPhase.Result, "/Downloads/example.apk", sample)
+        }
+        mainClock.advanceTimeBy(600)
+        onNodeWithTag("apk-overview").assertIsDisplayed()
+        onNodeWithTag("apk-pick-file").assertIsDisplayed()
+        runOnIdle { state = state.copy(phase = ApkInformationPhase.Loading) }
+        mainClock.advanceTimeBy(600)
+        onNodeWithTag("apk-overview").assertIsDisplayed()
+        onNodeWithTag("apk-pick-file-loading").assertIsDisplayed()
+        onNodeWithTag("apk-pick-file").assertDoesNotExist()
+        onNodeWithTag("file-drop-overlay").assertDoesNotExist()
     }
 
     @Test fun englishPagesAndLongValuesRemainReachableAt800() {

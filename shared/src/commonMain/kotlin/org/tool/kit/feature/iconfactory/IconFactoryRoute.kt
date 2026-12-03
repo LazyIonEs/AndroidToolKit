@@ -31,6 +31,16 @@ fun IconFactoryRoute(viewModel: IconFactoryViewModel = koinViewModel()) {
     val resultImages = remember(state.result) { state.result?.map { result ->
         if (result.previewAvailable) IconImageUi(result.path, getFileImageRequest(result.path)) else null
     } }
-    IconFactoryScreen(state, inputImage, resultImages,
-        viewModel::onIntent, pickOutput, pickIcon, dragging, target)
+    IconFactoryScreen(
+        state,
+        inputImage,
+        resultImages,
+        viewModel::onIntent,
+        pickOutput::launch,
+        pickIcon::launch,
+        dragging,
+        target,
+        pickingOutput = pickOutput.loading,
+        pickingIcon = pickIcon.loading,
+    )
 }
