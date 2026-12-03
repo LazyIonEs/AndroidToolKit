@@ -8,20 +8,20 @@ crate-type = ["cdylib"]
 name = "toolkit_rs"
 
 [dependencies]
-uniffi = { version = "0.32.1", features = [ "cli" ] }
+uniffi = { version = "0.33.0", features = [ "cli" ] }
 image = "0.25.10"
 imagequant = "4.4.1"
-thiserror = "2.0.18"
-lodepng = "3.12.1"
-fast_image_resize = { version = "6.0.0", features = ["image"] }
+thiserror = "2.0.21"
+lodepng = "3.12.2"
+fast_image_resize = { version = "6.2.0", features = ["image"] }
 mozjpeg = "0.10.13"
-oxipng = { version = "10.1.0", features = ["parallel", "zopfli"], default-features = false }
-rgb = { version = "0.8.52", default-features = false }
+oxipng = { version = "10.2.1", features = ["parallel", "zopfli"], default-features = false }
+rgb = { version = "0.8.53", default-features = false }
 resize = "0.8.9"
-keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
+keyring = "4.2.0"
 
 [build-dependencies]
-uniffi = { version = "0.32.1", features = ["build"] }
+uniffi = { version = "0.33.0", features = ["build"] }
 
 [[bin]]
 name = "uniffi-bindgen"

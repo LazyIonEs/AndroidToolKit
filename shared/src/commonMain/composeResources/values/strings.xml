@@ -677,4 +677,38 @@
     <string name="drop_icon_subtitle">Generates all Android launcher icon densities automatically</string>
     <string name="drop_field_auto_fill">Drop to fill</string>
     <string name="drop_apk_tool_sign_hint">Drop keystore to fill</string>
+
+    <!-- Saved signing profiles management -->
+    <string name="manage_signing_profiles">Manage saved signing profiles</string>
+    <string name="signing_profiles_manager_title">Saved Signing Profiles</string>
+    <string name="signing_profiles_count">%1$d saved signing profiles</string>
+    <string name="signing_profiles_filtered_count">Showing %1$d of %2$d signing profiles</string>
+    <string name="signing_profiles_add">Add profile</string>
+    <string name="signing_profiles_search">Search by alias or keystore path</string>
+    <string name="signing_profiles_clear_search">Clear search</string>
+    <string name="signing_profiles_empty_title">No saved signing profiles</string>
+    <string name="signing_profiles_empty_description">Add keystore credentials here or enable automatic saving after signing for quick reuse.</string>
+    <string name="signing_profiles_no_match">No matching signing profiles</string>
+    <string name="signing_profiles_file_missing">Keystore file not found</string>
+    <string name="signing_profiles_edit">Edit</string>
+    <string name="signing_profiles_delete">Delete</string>
+    <string name="signing_profiles_save">Save</string>
+    <string name="signing_profiles_back">Back</string>
+    <string name="signing_profiles_retry">Retry</string>
+    <string name="signing_profiles_add_title">Add Signing Profile</string>
+    <string name="signing_profiles_edit_title">Edit Signing Profile</string>
+    <string name="signing_profiles_delete_title">Delete signing profile</string>
+    <string name="signing_profiles_delete_message">Remove saved profile "%1$s" (%2$s)? This will not delete the keystore file on disk.</string>
+    <string name="signing_profiles_overwrite_warning">A saved profile with the same keystore path and alias already exists and will be overwritten.</string>
+    <string name="signing_profiles_store_password_invalid">Unable to read aliases. Check the keystore password.</string>
+    <string name="signing_profiles_alias_password_invalid">Key password is incorrect.</string>
+    <string name="signing_profiles_validating">Validating keystore credentials…</string>
+    <string name="signing_profiles_ready_to_save">Credentials verified and ready to save.</string>
+    <string name="signing_profiles_complete_fields">Fill in valid keystore credentials to save.</string>
+    <string name="signing_profiles_saved">Signing profile saved</string>
+    <string name="signing_profiles_save_failed">Failed to save signing profile</string>
+    <string name="signing_profiles_deleted">Signing profile deleted</string>
+    <string name="signing_profiles_delete_failed">Failed to delete signing profile</string>
+    <string name="signing_profiles_show_password">Show password</string>
+    <string name="signing_profiles_hide_password">Hide password</string>
 </resources>

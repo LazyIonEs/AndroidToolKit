@@ -37,7 +37,7 @@ import org.tool.kit.tests.support.AllPathsExist
 /** Resolve the production graph with every external capability replaced before first resolution. */
 @OptIn(ExperimentalSettingsApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class, KoinInternalApi::class)
 class ArchitectureGraphTest {
-    @Test fun allTwelveOwnersResolveSharePreferencesAndCloseWithoutExternalWork() = runTest {
+    @Test fun allThirteenOwnersResolveSharePreferencesAndCloseWithoutExternalWork() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         var reads = 0
@@ -54,6 +54,7 @@ class ArchitectureGraphTest {
                 } }
                 single<StorageRepository> { AllPathsExist }
                 single<KeyStoreRepository> { forbiddenCalls(unexpected) }
+                single<SigningProfileRepository> { forbiddenCalls(unexpected) }
                 single<SignatureRepository> { forbiddenCalls(unexpected) }
                 single<ApkInformationRepository> { forbiddenCalls(unexpected) }
                 single<LibRulesRepository> { forbiddenCalls(unexpected) }
@@ -79,6 +80,7 @@ class ArchitectureGraphTest {
             runCurrent()
             container.koin.get<AppBootstrap>().prepare()
             val types: List<KClass<out ViewModel>> = listOf(AppViewModel::class, SettingsViewModel::class,
+                org.tool.kit.feature.setting.SigningProfilesViewModel::class,
                 UpdateViewModel::class, KeyStoreGenerationViewModel::class, SignatureInformationViewModel::class,
                 ApkInformationViewModel::class, ApkSigningViewModel::class, ApkToolViewModel::class,
                 IconFactoryViewModel::class, JunkCodeViewModel::class, CleanerRulesViewModel::class, CleanerViewModel::class)
@@ -87,24 +89,24 @@ class ArchitectureGraphTest {
             val owners = types.map { type -> resolve(type).also { it.addCloseable { closed++ } } }
             runCurrent()
             types.zip(owners).forEach { (type, owner) -> assertSame(owner, resolve(type)) }
-            assertEquals(12, owners.toSet().size)
+            assertEquals(13, owners.toSet().size)
             assertSame(preferences, container.koin.get<PreferencesRepository>())
             assertEquals(1, reads)
             assertEquals(StorageCapacity(1_000, 400), (owners.last() as CleanerViewModel).uiState.value.capacity)
             preferences.change(PreferenceChange.OutputPath("fake-shared-output"))
             runCurrent()
-            assertEquals("fake-shared-output", (owners[3] as KeyStoreGenerationViewModel).uiState.value.form.keyStorePath)
-            assertEquals("fake-shared-output", (owners[6] as ApkSigningViewModel).uiState.value.form.outputPath)
-            assertEquals("fake-shared-output", (owners[7] as ApkToolViewModel).uiState.value.form.outputPath)
-            assertEquals("fake-shared-output", (owners[8] as IconFactoryViewModel).uiState.value.form.outputPath)
-            assertEquals("fake-shared-output", (owners[9] as JunkCodeViewModel).uiState.value.outputPath)
+            assertEquals("fake-shared-output", (owners[4] as KeyStoreGenerationViewModel).uiState.value.form.keyStorePath)
+            assertEquals("fake-shared-output", (owners[7] as ApkSigningViewModel).uiState.value.form.outputPath)
+            assertEquals("fake-shared-output", (owners[8] as ApkToolViewModel).uiState.value.form.outputPath)
+            assertEquals("fake-shared-output", (owners[9] as IconFactoryViewModel).uiState.value.form.outputPath)
+            assertEquals("fake-shared-output", (owners[10] as JunkCodeViewModel).uiState.value.outputPath)
             assertEquals(1, writes)
             assertTrue(unexpected.isEmpty(), "No FFI, process, network, clipboard, or generator work at construction: $unexpected")
             store.clear()
             runCurrent()
-            assertEquals(12, closed)
+            assertEquals(13, closed)
             store.clear()
-            assertEquals(12, closed)
+            assertEquals(13, closed)
         } finally {
             store.clear()
             container.close()

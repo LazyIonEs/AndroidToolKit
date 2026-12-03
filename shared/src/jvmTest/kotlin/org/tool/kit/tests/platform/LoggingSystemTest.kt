@@ -121,6 +121,12 @@ class LoggingSystemTest {
             runCatching {
                 failingProfiles.save(SigningCredentials(missingStore.path, storeSecret, "myAlias", aliasSecret))
             }
+            runCatching {
+                failingProfiles.replace(
+                    SavedSigningProfile(missingStore.path, "oldAlias"),
+                    SigningCredentials(missingStore.path, storeSecret, "myAlias", aliasSecret),
+                )
+            }
             Files.writeString(profileFile, "[{\"path\":\"${missingStore.path.replace("\\", "\\\\")}\",\"alias\":\"myAlias\",\"encryptedPasswords\":\"AAAAAAAAAAAAAAAAAAAA\"}]")
             runCatching {
                 failingProfiles.load(SavedSigningProfile(missingStore.path, "myAlias"))

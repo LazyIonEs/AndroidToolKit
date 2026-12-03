@@ -26,5 +26,27 @@ internal class TestSigningProfiles(initial: List<SigningCredentials> = emptyList
         return list()
     }
 
+    override suspend fun replace(
+        previous: SavedSigningProfile,
+        credentials: SigningCredentials,
+    ): List<SavedSigningProfile> {
+        saves += credentials
+        val newProfile = credentials.profile()
+        val oldIndex = records.indexOfFirst { it.profile() == previous }
+        val insertIndex = if (oldIndex >= 0) {
+            records.take(oldIndex).count { it.profile() != previous && it.profile() != newProfile }
+        } else {
+            0
+        }
+        records.removeAll { it.profile() == previous || it.profile() == newProfile }
+        records.add(insertIndex, credentials)
+        return list()
+    }
+
+    override suspend fun delete(profile: SavedSigningProfile): List<SavedSigningProfile> {
+        records.removeAll { it.profile() == profile }
+        return list()
+    }
+
     private fun SigningCredentials.profile() = SavedSigningProfile(path, requireNotNull(alias))
 }

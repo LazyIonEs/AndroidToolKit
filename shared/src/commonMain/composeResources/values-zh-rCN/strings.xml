@@ -678,4 +678,38 @@
     <string name="drop_icon_subtitle">自动生成全套 Android 密度启动图标</string>
     <string name="drop_field_auto_fill">松开自动填入</string>
     <string name="drop_apk_tool_sign_hint">拖入密钥库可自动填入</string>
+
+    <!-- 已保存签名管理 -->
+    <string name="manage_signing_profiles">管理已保存的签名</string>
+    <string name="signing_profiles_manager_title">管理已保存的签名</string>
+    <string name="signing_profiles_count">已保存 %1$d 个签名配置</string>
+    <string name="signing_profiles_filtered_count">显示 %1$d / %2$d 个签名配置</string>
+    <string name="signing_profiles_add">添加签名</string>
+    <string name="signing_profiles_search">搜索别名或密钥库路径</string>
+    <string name="signing_profiles_clear_search">清除搜索</string>
+    <string name="signing_profiles_empty_title">暂无已保存的签名配置</string>
+    <string name="signing_profiles_empty_description">可在此手动添加常用密钥库信息，或开启签名后自动保存，方便下次快速选用。</string>
+    <string name="signing_profiles_no_match">未找到匹配的签名配置</string>
+    <string name="signing_profiles_file_missing">密钥文件不存在</string>
+    <string name="signing_profiles_edit">编辑</string>
+    <string name="signing_profiles_delete">删除</string>
+    <string name="signing_profiles_save">保存</string>
+    <string name="signing_profiles_back">返回</string>
+    <string name="signing_profiles_retry">重试</string>
+    <string name="signing_profiles_add_title">添加签名配置</string>
+    <string name="signing_profiles_edit_title">编辑签名配置</string>
+    <string name="signing_profiles_delete_title">删除签名配置</string>
+    <string name="signing_profiles_delete_message">确定移除已保存的签名配置“%1$s”（%2$s）吗？此操作不会删除磁盘上的密钥库文件。</string>
+    <string name="signing_profiles_overwrite_warning">已存在相同密钥路径与别名的配置，保存后将覆盖原配置。</string>
+    <string name="signing_profiles_store_password_invalid">无法读取密钥别名，请检查密钥库密码。</string>
+    <string name="signing_profiles_alias_password_invalid">密钥密码不正确。</string>
+    <string name="signing_profiles_validating">正在验证密钥库凭据…</string>
+    <string name="signing_profiles_ready_to_save">凭据验证通过，可以保存。</string>
+    <string name="signing_profiles_complete_fields">请填写并通过密钥库凭据验证后保存。</string>
+    <string name="signing_profiles_saved">已保存签名配置</string>
+    <string name="signing_profiles_save_failed">保存签名配置失败</string>
+    <string name="signing_profiles_deleted">已删除签名配置</string>
+    <string name="signing_profiles_delete_failed">删除签名配置失败</string>
+    <string name="signing_profiles_show_password">显示密码</string>
+    <string name="signing_profiles_hide_password">隐藏密码</string>
 </resources>

@@ -95,15 +95,8 @@ internal class JvmSigningProfileRepository(
                 FileChannel.open(file.resolveSibling("${file.fileName}.lock"), CREATE, WRITE).use { channel ->
                     channel.lock().use {
                         val records = read()
-                        val iv = ByteArray(IV_SIZE).also(random::nextBytes)
-                        val cipher = cipher(Cipher.ENCRYPT_MODE, vaultKey(createIfMissing = records.isEmpty()), iv, profile)
-                        val passwords = Json.encodeToString(Passwords(credentials.storePassword, credentials.aliasPassword)).encodeToByteArray()
-                        val encrypted = try {
-                            Base64.getEncoder().encodeToString(iv + cipher.doFinal(passwords))
-                        } finally {
-                            passwords.fill(0)
-                        }
-                        val updated = listOf(Record(profile.path, profile.alias, encrypted)) + records.filterNot { it.profile() == profile }
+                        val newRecord = encryptRecord(credentials, createKeyIfMissing = records.isEmpty())
+                        val updated = listOf(newRecord) + records.filterNot { it.profile() == profile }
                         write(updated)
                         logger.info { "保存签名配置成功: path=${profile.path}, alias=${profile.alias}, totalCount=${updated.size}" }
                         updated.map(Record::profile)
@@ -117,6 +110,83 @@ internal class JvmSigningProfileRepository(
             logger.error { "保存签名配置失败 (${e.javaClass.simpleName}): path=${profile.path}, alias=${profile.alias}" }
             throw e
         }
+    }
+
+    override suspend fun replace(
+        previous: SavedSigningProfile,
+        credentials: SigningCredentials,
+    ): List<SavedSigningProfile> = withContext(io) {
+        val newProfile = SavedSigningProfile(credentials.path, requireNotNull(credentials.alias))
+        try {
+            vaultMutex.withLock {
+                Files.createDirectories(file.parent)
+                FileChannel.open(file.resolveSibling("${file.fileName}.lock"), CREATE, WRITE).use { channel ->
+                    channel.lock().use {
+                        val records = read()
+                        val newRecord = encryptRecord(credentials, createKeyIfMissing = records.isEmpty())
+                        val filtered = records.filterNot { it.profile() == previous || it.profile() == newProfile }
+                        val oldIndex = records.indexOfFirst { it.profile() == previous }
+                        val insertIndex = if (oldIndex >= 0) {
+                            records.take(oldIndex).count { it.profile() != previous && it.profile() != newProfile }
+                        } else {
+                            0
+                        }
+                        val updated = filtered.toMutableList().apply { add(insertIndex, newRecord) }
+                        write(updated)
+                        logger.info {
+                            "更新签名配置成功: previousPath=${previous.path}, previousAlias=${previous.alias}, path=${newProfile.path}, alias=${newProfile.alias}, totalCount=${updated.size}"
+                        }
+                        updated.map(Record::profile)
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            // Do not log credentials or vault exception details.
+            logger.error {
+                "更新签名配置失败 (${e.javaClass.simpleName}): previousPath=${previous.path}, previousAlias=${previous.alias}, path=${newProfile.path}, alias=${newProfile.alias}"
+            }
+            throw e
+        }
+    }
+
+    override suspend fun delete(profile: SavedSigningProfile): List<SavedSigningProfile> = withContext(io) {
+        try {
+            vaultMutex.withLock {
+                Files.createDirectories(file.parent)
+                FileChannel.open(file.resolveSibling("${file.fileName}.lock"), CREATE, WRITE).use { channel ->
+                    channel.lock().use {
+                        val records = read()
+                        val updated = records.filterNot { it.profile() == profile }
+                        if (updated.size != records.size) {
+                            write(updated)
+                        }
+                        logger.info { "删除签名配置成功: path=${profile.path}, alias=${profile.alias}, totalCount=${updated.size}" }
+                        updated.map(Record::profile)
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            // Do not log credentials or vault exception details.
+            logger.error { "删除签名配置失败 (${e.javaClass.simpleName}): path=${profile.path}, alias=${profile.alias}" }
+            throw e
+        }
+    }
+
+    private fun encryptRecord(credentials: SigningCredentials, createKeyIfMissing: Boolean): Record {
+        val profile = SavedSigningProfile(credentials.path, requireNotNull(credentials.alias))
+        val iv = ByteArray(IV_SIZE).also(random::nextBytes)
+        val cipher = cipher(Cipher.ENCRYPT_MODE, vaultKey(createIfMissing = createKeyIfMissing), iv, profile)
+        val passwords = Json.encodeToString(Passwords(credentials.storePassword, credentials.aliasPassword)).encodeToByteArray()
+        val encrypted = try {
+            Base64.getEncoder().encodeToString(iv + cipher.doFinal(passwords))
+        } finally {
+            passwords.fill(0)
+        }
+        return Record(profile.path, profile.alias, encrypted)
     }
 
     private fun read(): List<Record> = try {

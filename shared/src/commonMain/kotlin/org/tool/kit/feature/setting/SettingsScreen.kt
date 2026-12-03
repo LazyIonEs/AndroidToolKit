@@ -86,6 +86,7 @@ import org.tool.kit.shared.generated.resources.lib_rules_summary
 import org.tool.kit.shared.generated.resources.lib_rules_title
 import org.tool.kit.shared.generated.resources.lib_rules_updated
 import org.tool.kit.shared.generated.resources.license
+import org.tool.kit.shared.generated.resources.manage_signing_profiles
 import org.tool.kit.shared.generated.resources.open_source_agreement
 import org.tool.kit.shared.generated.resources.open_source_licenses
 import org.tool.kit.shared.generated.resources.save_signing_profiles
@@ -115,7 +116,8 @@ import kotlin.time.Duration.Companion.milliseconds
 @Composable
 fun SettingsScreen(state: SettingsUiState, isCheckUpdate: Boolean, onIntent: (SettingsIntent) -> Unit,
     onCheckUpdate: () -> Unit, onPickOutput: () -> Unit, onBrowse: (String) -> Unit, onOpenLog: () -> Unit,
-    librariesWindow: @Composable (() -> Unit) -> Unit, pickingOutput: Boolean = false) {
+    librariesWindow: @Composable (() -> Unit) -> Unit, pickingOutput: Boolean = false,
+    onManageSigningProfiles: () -> Unit = {}) {
     val developerMode = state.preferences.isEnableDeveloperMode
     Box(modifier = Modifier.padding(end = 14.dp)) {
         LazyColumn {
@@ -129,7 +131,7 @@ fun SettingsScreen(state: SettingsUiState, isCheckUpdate: Boolean, onIntent: (Se
             }
             item {
                 Spacer(Modifier.size(16.dp))
-                ApkSignatureSetUp(state, onIntent)
+                ApkSignatureSetUp(state, onIntent, onManageSigningProfiles)
             }
             item {
                 Spacer(Modifier.size(16.dp))
@@ -244,7 +246,9 @@ private fun ApkAnalysisSetUp(
  */
 @Composable
 private fun ApkSignatureSetUp(
-    state: SettingsUiState, onIntent: (SettingsIntent) -> Unit
+    state: SettingsUiState,
+    onIntent: (SettingsIntent) -> Unit,
+    onManageSigningProfiles: () -> Unit,
 ) {
     val preferences = state.preferences
     val userData = preferences.userData
@@ -313,6 +317,12 @@ private fun ApkSignatureSetUp(
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
+            Spacer(Modifier.size(8.dp))
+            ClickAbout(
+                text = stringResource(Res.string.manage_signing_profiles),
+                modifier = Modifier.testTag("settings-manage-signing-profiles"),
+                onClick = onManageSigningProfiles,
+            )
         }
     }
 }
