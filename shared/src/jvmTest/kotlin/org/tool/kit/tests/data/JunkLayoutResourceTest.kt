@@ -10,6 +10,7 @@ import kotlin.test.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.tool.kit.data.generator.AndroidJunkGenerator
 import org.tool.kit.data.generator.JunkDrawableUse
 import org.tool.kit.data.generator.JunkGenerationPolicy
 import org.tool.kit.data.generator.JunkGenerationProfile
@@ -590,6 +591,55 @@ class JunkLayoutResourceTest {
         val v29B = JunkLayoutTheme.forProfile(JunkGenerationProfile(121, 29))
         assertNotEquals(v29A.backgrounds, v29B.backgrounds)
         assertTrue((v29A.labels intersect v29B.labels).isEmpty())
+    }
+
+    @Test fun v31DifferentiatesResourceTypesAndPreservesXmlValidity() {
+        val observedTypes = mutableMapOf<Pair<JunkGenerationProfile.Calls, JunkGenerationProfile.Program>, Set<String>>()
+        for (calls in JunkGenerationProfile.Calls.entries) {
+            for (program in JunkGenerationProfile.Program.entries.take(2)) {
+                val id = calls.ordinal * 4 + program.ordinal
+                val profile = JunkGenerationProfile(id, 31)
+                val work = temporary.newFolder("v31-res-${calls.name}-${program.name}")
+                val out = temporary.newFolder("v31-out-${calls.name}-${program.name}")
+                val policy = JunkGenerationPolicy(
+                    seed = 3100L + id,
+                    resources = JunkResourceBudget(newResourceProbability = 1.0),
+                    minAssociatedClasses = 1,
+                    maxAssociatedClasses = 1,
+                    minMethodsPerClass = 8,
+                    maxMethodsPerClass = 12,
+                    enableFragments = false,
+                    profile = profile,
+                )
+                val aar = AndroidJunkGenerator(work.path, out.path, "com.fixture.res$id", 6, 1, "r31_", policy).startGenerate()
+                java.util.zip.ZipFile(aar).use { zip ->
+                    val valuesEntries = zip.entries().asSequence().filter { it.name.startsWith("res/values/") }.toList()
+                    assertEquals(1, valuesEntries.size, "Expected single grouped values XML for $calls/$program")
+                    val xmlText = zip.getInputStream(valuesEntries.single()).bufferedReader().use { it.readText() }
+                    parse(xmlText)
+                    val rTypes = zip.getInputStream(zip.getEntry("R.txt")).bufferedReader().useLines { lines ->
+                        lines.mapNotNull { it.split(' ').getOrNull(1) }.toSet()
+                    }
+                    observedTypes[calls to program] = rTypes
+                }
+            }
+        }
+        val extraObserved = observedTypes.values.flatten().toSet()
+        assertTrue(setOf("integer", "bool", "fraction", "dimen", "array", "color").all { it in extraObserved }, "Missing types: $extraObserved")
+
+        // Zero resource budget still emits zero values XML files.
+        val zeroWork = temporary.newFolder("v31-zero-work")
+        val zeroOut = temporary.newFolder("v31-zero-out")
+        val zeroPolicy = JunkGenerationPolicy(
+            seed = 3199L,
+            resources = JunkResourceBudget(total = 0),
+            enableFragments = false,
+            profile = JunkGenerationProfile(JunkGenerationProfile.Calls.TREE.ordinal * 4, 31),
+        )
+        val zeroAar = AndroidJunkGenerator(zeroWork.path, zeroOut.path, "com.fixture.zero31", 4, 1, "z31_", zeroPolicy).startGenerate()
+        java.util.zip.ZipFile(zeroAar).use { zip ->
+            assertTrue(zip.entries().asSequence().none { it.name.startsWith("res/values/") })
+        }
     }
 
     private fun parse(xml: String): Element = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }

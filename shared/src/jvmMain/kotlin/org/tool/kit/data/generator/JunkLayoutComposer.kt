@@ -261,8 +261,16 @@ internal object JunkLayoutComposer {
                     val childRegion = if (purpose == null) Region.entries.random(random)
                         else if (random.nextInt(6) == 0) Region.TITLE else purpose.region
                     // A single-child wrapper needs a body which can actually hold the region.
-                    val child = if (purpose != null) pageSection(purpose.sectionTypes.random(random), purpose, childRegion)
-                        else {
+                    val child = if (purpose != null) {
+                        val candidates = if (layoutProfile?.usesProfiledResourceTypes == true &&
+                            ((layoutProfile.calls.ordinal + layoutProfile.program.ordinal) and 1) == 0
+                        ) {
+                            purpose.sectionTypes.filter { it != "RelativeLayout" }.ifEmpty { listOf("LinearLayout") }
+                        } else {
+                            purpose.sectionTypes
+                        }
+                        pageSection(candidates.random(random), purpose, childRegion)
+                    } else {
                             val childType = if (oneChild) listOf("LinearLayout", "RelativeLayout", "GridLayout").random(random)
                                 else containerFor(childRegion, parentDepth)
                             container(childType)

@@ -97,7 +97,8 @@ class AndroidJunkGenerator(
                 useDrawablePalettes = policy.profile?.usesDrawablePalettes == true,
                 shareVectorIcons = policy.profile?.sharesVectorIcons == true,
                 shareResourcePresets = policy.profile?.sharesResourcePresets == true,
-                theme = layoutTheme)
+                theme = layoutTheme,
+                resourceTypeProfile = policy.profile)
             val ids = sortedSetOf<String>()
             val layoutFingerprints = mutableSetOf<String>()
             val layoutTypes = sortedSetOf<String>()
@@ -122,6 +123,7 @@ class AndroidJunkGenerator(
                     if (extras.nextDouble() < 0.01) pool.request("assets", extras)
                     if (index % 32 == 0 || index == units.lastIndex) onProgress(JunkGenerationProgress("layouts", index + 1, units.size))
                 }
+                pool.populateProfiledValues(units.size, Random(policy.seedFor(0, 6)))
                 pool.finish()
             }
             val symbols = pool.symbols().toMutableMap().apply {

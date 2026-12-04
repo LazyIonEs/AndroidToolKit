@@ -912,7 +912,19 @@ internal object JunkCodeComposer {
         omittedMethods: Int = 0,
     ) {
         val input = policy.methodBodyProfile?.input ?: Input.INTEGER
-        val target = random.nextInt(policy.minMethodsPerClass, policy.maxMethodsPerClass + 1)
+        val profile = policy.profile
+        val target = if (profile?.usesProfiledClassShapes == true && policy.maxMethodsPerClass - policy.minMethodsPerClass >= 12) {
+            val span = policy.maxMethodsPerClass - policy.minMethodsPerClass
+            val (subMin, subMax) = when (profile.state) {
+                State.SCALAR -> policy.minMethodsPerClass to (policy.minMethodsPerClass + span / 3)
+                State.WIDE -> (policy.minMethodsPerClass + span / 4) to (policy.minMethodsPerClass + span * 7 / 12)
+                State.ARRAY -> (policy.minMethodsPerClass + span / 2) to (policy.minMethodsPerClass + span * 5 / 6)
+                State.BOXED -> (policy.minMethodsPerClass + span * 2 / 3) to policy.maxMethodsPerClass
+            }
+            random.nextInt(subMin, subMax + 1)
+        } else {
+            random.nextInt(policy.minMethodsPerClass, policy.maxMethodsPerClass + 1)
+        }
         val extraCount = (target - mandatory - omittedMethods).coerceAtLeast(0)
         repeat(maxOf(extraCount, policy.minMethodsPerClass - mandatory)) { index ->
             // Reaching the method minimum uses a separate stream so the unit's other methods stay deterministic.
@@ -920,7 +932,7 @@ internal object JunkCodeComposer {
             val name = "step${index}_${methodRandom.nextInt(0x1000).toString(16)}"
             val kind = selectExtraMethodKind(methodRandom, policy.profile)
             when (kind) {
-                in 7 until JunkExtraMethodFamilies.TOTAL_KIND_COUNT ->
+                in 7 until JunkExtraMethodFamilies.V31_TOTAL_KIND_COUNT ->
                     JunkExtraMethodFamilies.emit(writer, name, kind, methodRandom, policy)
                 0 -> writer.method(ACC_PUBLIC, name, "(I)I") {
                     AndroidJunkBytecodeInject.composeInt(this, methodRandom, 1, 2, 3, policy.maxMethodOperations,

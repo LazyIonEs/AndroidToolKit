@@ -74,6 +74,9 @@ data class JunkGenerationProfile(val id: Int, val generatorVersion: Int = GENERA
     internal val usesProgramSpecificPredicates = generatorVersion >= 29
     internal val usesExpandedExtraMethodFamilies = generatorVersion >= 30
     internal val usesProfiledLifecycleResume = generatorVersion >= 30
+    internal val usesOpcodeRegimeExtraMethods = generatorVersion >= 31
+    internal val usesProfiledResourceTypes = generatorVersion >= 31
+    internal val usesProfiledClassShapes = generatorVersion >= 31
 
     internal fun snapshot() = linkedMapOf(
         "id" to id,

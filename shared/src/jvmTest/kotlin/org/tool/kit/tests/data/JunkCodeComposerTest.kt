@@ -260,12 +260,16 @@ class JunkCodeComposerTest {
                         when (argument) {
                             Int::class.javaPrimitiveType -> listOf(Int.MIN_VALUE, 0, Int.MAX_VALUE)[sample]
                             Long::class.javaPrimitiveType -> listOf(Long.MIN_VALUE, 0L, Long.MAX_VALUE)[sample]
+                            Short::class.javaPrimitiveType -> listOf(Short.MIN_VALUE, 0.toShort(), Short.MAX_VALUE)[sample]
+                            Byte::class.javaPrimitiveType -> listOf(Byte.MIN_VALUE, 0.toByte(), Byte.MAX_VALUE)[sample]
+                            Char::class.javaPrimitiveType -> listOf('\u0000', 'M', '\uffff')[sample]
                             Double::class.javaPrimitiveType -> listOf(Double.NaN, 0.0, Double.POSITIVE_INFINITY)[sample]
                             Float::class.javaPrimitiveType -> listOf(Float.NaN, 0f, Float.POSITIVE_INFINITY)[sample]
                             Boolean::class.javaPrimitiveType -> sample != 0
                             String::class.java -> textSamples[sample]
                             List::class.java -> listOf(null, emptyList<Any?>(), listOf(null, "abc", 4, ""))[sample]
                             IntArray::class.java -> listOf(null, intArrayOf(), intArrayOf(Int.MIN_VALUE, 0, Int.MAX_VALUE))[sample]
+                            FloatArray::class.java -> listOf(null, floatArrayOf(), floatArrayOf(Float.NaN, 0f, Float.POSITIVE_INFINITY))[sample]
                             ByteArray::class.java -> listOf(null, byteArrayOf(), byteArrayOf(-128, 0, 127))[sample]
                             CharArray::class.java -> listOf(null, charArrayOf(), charArrayOf('\u0000', 'z', '\uffff'))[sample]
                             ShortArray::class.java -> listOf(null, shortArrayOf(), shortArrayOf(Short.MIN_VALUE, 0, Short.MAX_VALUE))[sample]
@@ -778,6 +782,133 @@ class JunkCodeComposerTest {
             fingerprints += found
         }
         assertEquals(JunkGenerationProfile.CAPACITY, fingerprints.size)
+    }
+
+    @Test fun v31OpcodeRegimesAreDisjointPairwiseBoundedValidAndExecutable() {
+        val forbiddenApis = listOf("android/util/Log", "android/widget/Toast", "SharedPreferences", "java/net/", "java/io/File")
+        val allRegimeDescs = JunkExtraMethodFamilies.opcodeRegimes.flatMap { arr ->
+            arr.map { JunkExtraMethodFamilies.descriptorFor(it) }
+        }.toSet()
+        assertEquals(28, allRegimeDescs.size, "4 regimes * 7 families must expose 28 distinct descriptors")
+
+        val seenDescs = mutableSetOf<String>()
+        val comboEntries = mutableListOf<Pair<Int, Set<Int>>>() // (id, activeKinds)
+
+        for (role in Roles.entries) {
+            for (program in Program.entries) {
+                for (calls in Calls.entries) {
+                    val id = role.ordinal * 64 + Input.INTEGER.ordinal * 16 + calls.ordinal * 4 + program.ordinal
+                    val profile = JunkGenerationProfile(id, 31)
+                    val activeKinds = JunkExtraMethodFamilies.activeWeights(profile).map { it.first }.toSet()
+                    val activeDescs = activeKinds.map { JunkExtraMethodFamilies.descriptorFor(it) }.toSet()
+                    val activeRegimes = activeKinds.map { JunkExtraMethodFamilies.regimeForKind(it) }.toSet()
+                    assertEquals(3, activeKinds.size, "V31 profile $id must activate 3 distinct families")
+                    assertEquals(3, activeRegimes.size, "V31 profile $id must span 3 distinct opcode regimes")
+                    assertTrue(activeKinds.all { it >= 7 }, "V31 must not mix shared classic kinds")
+                    comboEntries += id to activeKinds
+
+                    val policy = JunkGenerationPolicy(
+                        seed = 3131L + id,
+                        minAssociatedClasses = 1,
+                        maxAssociatedClasses = 1,
+                        minMethodsPerClass = 24,
+                        maxMethodsPerClass = 24,
+                        enableFragments = false,
+                        profile = profile,
+                    )
+                    val unit = JunkCodeUnit(id, "com/fixture/V31Unit$id", "v31_$id", policy.seedFor(id), emptyList())
+                    val composed = JunkCodeComposer.compose(unit, "com.fixture.resources", policy)
+                    val loader = FixtureLoader(composed.classes, unit.layoutName)
+                    val emitted = mutableSetOf<String>()
+
+                    composed.classes.forEach { (className, bytes) ->
+                        val text = bytes.toString(Charsets.ISO_8859_1)
+                        forbiddenApis.forEach { assertFalse(text.contains(it), "$className must not use $it") }
+                        val node = ClassNode()
+                        ClassReader(bytes).accept(node, 0)
+                        for (method in node.methods) {
+                            if (method.access and ACC_ABSTRACT == 0) {
+                                Analyzer(BasicVerifier()).analyze(node.name, method)
+                            }
+                            if (method.name.startsWith("step")) {
+                                emitted += method.desc
+                                assertTrue(method.desc in activeDescs, "Unexpected desc ${method.desc} for profile $id")
+                                seenDescs += method.desc
+                            }
+                        }
+                        val loaded = loader.loadClass(className.replace('/', '.'))
+                        val ctor = loaded.declaredConstructors.firstOrNull { it.parameterCount == 0 } ?: return@forEach
+                        val instance = ctor.newInstance()
+                        for (m in loaded.declaredMethods) {
+                            if (!m.name.startsWith("step")) continue
+                            val p = m.parameterTypes
+                            when {
+                                p.contentEquals(arrayOf(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)) -> {
+                                    m.invoke(instance, Int.MIN_VALUE, 0, Int.MAX_VALUE)
+                                }
+                                p.contentEquals(arrayOf(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)) -> {
+                                    m.invoke(instance, Int.MIN_VALUE, -1, 0, Int.MAX_VALUE)
+                                }
+                                p.contentEquals(arrayOf(Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)) -> {
+                                    m.invoke(instance, Int.MIN_VALUE, false)
+                                    m.invoke(instance, Int.MAX_VALUE, true)
+                                }
+                                p.contentEquals(arrayOf(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)) -> {
+                                    m.invoke(instance, Int.MIN_VALUE, Int.MAX_VALUE, true)
+                                    m.invoke(instance, 0, 0, false)
+                                }
+                                p.contentEquals(arrayOf(Short::class.javaPrimitiveType, Short::class.javaPrimitiveType)) -> {
+                                    m.invoke(instance, Short.MIN_VALUE, Short.MAX_VALUE)
+                                }
+                                p.contentEquals(arrayOf(Byte::class.javaPrimitiveType, Byte::class.javaPrimitiveType)) -> {
+                                    m.invoke(instance, Byte.MIN_VALUE, Byte.MAX_VALUE)
+                                }
+                                p.contentEquals(arrayOf(Char::class.javaPrimitiveType, Char::class.javaPrimitiveType)) -> {
+                                    m.invoke(instance, '\u0000', '\uffff')
+                                }
+                                p.contentEquals(arrayOf(Double::class.javaPrimitiveType, Double::class.javaPrimitiveType, Double::class.javaPrimitiveType)) -> {
+                                    val r = m.invoke(instance, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY) as Double
+                                    assertTrue(r.isFinite())
+                                }
+                                p.contentEquals(arrayOf(Float::class.javaPrimitiveType, Float::class.javaPrimitiveType, Float::class.javaPrimitiveType)) -> {
+                                    val r = m.invoke(instance, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY) as Float
+                                    assertTrue(r.isFinite())
+                                }
+                                p.contentEquals(arrayOf(Double::class.javaPrimitiveType, Float::class.javaPrimitiveType)) -> {
+                                    val r1 = m.invoke(instance, Double.NaN, Float.POSITIVE_INFINITY) as Double
+                                    val r2 = m.invoke(instance, -1e300, -0.0f) as Double
+                                    assertTrue(r1.isFinite() && r2.isFinite())
+                                }
+                                p.contentEquals(arrayOf(FloatArray::class.java)) -> {
+                                    val r1 = m.invoke(instance, null) as Float
+                                    val r2 = m.invoke(instance, floatArrayOf()) as Float
+                                    val r3 = m.invoke(instance, floatArrayOf(Float.NaN, Float.POSITIVE_INFINITY, -0.0f)) as Float
+                                    assertTrue(r1.isFinite() && r2.isFinite() && r3.isFinite())
+                                }
+                                p.contentEquals(arrayOf(Long::class.javaPrimitiveType, Long::class.javaPrimitiveType, Long::class.javaPrimitiveType)) -> {
+                                    m.invoke(instance, Long.MIN_VALUE, 0L, Long.MAX_VALUE)
+                                }
+                                p.contentEquals(arrayOf(Long::class.javaPrimitiveType, Long::class.javaPrimitiveType, Int::class.javaPrimitiveType)) -> {
+                                    m.invoke(instance, Long.MIN_VALUE, Long.MAX_VALUE, -1)
+                                }
+                            }
+                        }
+                    }
+                    assertTrue(emitted.isNotEmpty())
+                }
+            }
+        }
+        assertEquals(allRegimeDescs, seenDescs, "All 28 V31 regime descriptors must be reachable across the 64 combinations")
+
+        // Verify every distinct (Roles, Program, Calls) combination shares <= 1 active family.
+        for (i in comboEntries.indices) {
+            for (j in i + 1 until comboEntries.size) {
+                val (idA, setA) = comboEntries[i]
+                val (idB, setB) = comboEntries[j]
+                val overlap = (setA intersect setB).size
+                assertTrue(overlap <= 1, "Distinct combos $idA and $idB must share <= 1 family, got $overlap")
+            }
+        }
     }
 
     @Test fun defaultWeightsPreservePreWeightClassBytesAndIgnoreMapInsertionOrder() {
