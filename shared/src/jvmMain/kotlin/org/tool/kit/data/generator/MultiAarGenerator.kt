@@ -75,8 +75,12 @@ object MultiAarGenerator {
         require(aarCount in 1..JunkGenerationProfile.CAPACITY) { "AAR count must be in 1..${JunkGenerationProfile.CAPACITY}" }
         val profiles = profileVersion?.let { version ->
             JunkGenerationProfile.requireSupportedVersion(version)
-            (0 until JunkGenerationProfile.CAPACITY).shuffled(Random(policy.seedFor(0, 13)))
-                .take(aarCount).map { JunkGenerationProfile(it, version) }
+            if (JunkGenerationProfile.usesBalancedProfileAllocation(version)) {
+                JunkGenerationProfile.allocateBalanced(aarCount, version, Random(policy.seedFor(0, 13)))
+            } else {
+                (0 until JunkGenerationProfile.CAPACITY).shuffled(Random(policy.seedFor(0, 13)))
+                    .take(aarCount).map { JunkGenerationProfile(it, version) }
+            }
         }
         val concurrentAars = minOf(aarCount, MAX_CONCURRENT_TASKS, policy.maxParallelism)
         // Validate before touching the existing output. Staging is owned by this batch only.

@@ -22,6 +22,7 @@ internal class JunkResourcePool(
     private val useDrawablePalettes: Boolean = false,
     private val shareVectorIcons: Boolean = false,
     private val shareResourcePresets: Boolean = false,
+    private val theme: JunkLayoutTheme? = null,
 ) {
     private val limits = linkedMapOf(
         "drawable" to budget.drawable, "mipmap" to budget.mipmap,
@@ -117,14 +118,15 @@ internal class JunkResourcePool(
             null -> legacyDrawable(random)
             JunkDrawableUse.ICON -> {
                 // Shared vectors describe only the geometry. Each ImageView supplies its own tint.
-                val color = if (shareVectorIcons) "#36556F" else colors.random(random)
+                val color = if (shareVectorIcons) (theme?.iconFillColor ?: "#36556F") else (theme?.foregrounds ?: colors).random(random)
                 vector(color, random)
             }
             JunkDrawableUse.SURFACE, JunkDrawableUse.CONTROL -> background(use, random)
         }
         "anim" -> animation(random)
         "string" -> {
-            val entry = "<string name=\"$name\" translatable=\"false\">${labels.random(random)} ${random.nextInt(1, 100)}</string>"
+            val stringPool = theme?.stringLabels ?: labels
+            val entry = "<string name=\"$name\" translatable=\"false\">${stringPool.random(random)} ${random.nextInt(1, 100)}</string>"
             if (groupedStrings != null) entry else "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>$entry</resources>\n"
         }
         else -> "{\"version\":1,\"mode\":${random.nextInt(4)},\"limit\":${random.nextInt(8, 65)}}\n"
@@ -157,17 +159,19 @@ internal class JunkResourcePool(
     private fun background(use: JunkDrawableUse, random: Random): String = buildString {
         val control = use == JunkDrawableUse.CONTROL
         val color = when {
+            theme != null -> if (control) theme.controlDrawableColor else theme.surfaceDrawableColor
             !shareResourcePresets -> surfaceColors.random(random)
             control -> surfaceColors[1]
             else -> surfaceColors[0]
         }
+        val strokeColor = theme?.controlStrokeColor ?: "#36556F"
         val radius = if (control) 12 else 6
         appendLine("""<?xml version="1.0" encoding="utf-8"?>""")
         appendLine("""<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">""")
         appendLine("""    <solid android:color="$color" />""")
         appendLine("""    <corners android:radius="${radius}dp" />""")
         if (control) {
-            appendLine("""    <stroke android:width="1dp" android:color="#36556F" />""")
+            appendLine("""    <stroke android:width="1dp" android:color="$strokeColor" />""")
         }
         appendLine("</shape>")
     }

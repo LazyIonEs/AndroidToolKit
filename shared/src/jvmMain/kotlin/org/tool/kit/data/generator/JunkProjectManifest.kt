@@ -61,9 +61,19 @@ internal data class JunkProjectManifest(
         }
 
         // Mix the profile order so even a partial allocation uses all five structural dimensions.
-        val available = (0 until JunkGenerationProfile.CAPACITY).shuffled(Random(generatorVersion))
-            .filterNot(assignedProfiles::contains).iterator()
-        val resolved = projects.sortedBy { it.projectId }.map { project ->
+        val sorted = projects.sortedBy { it.projectId }
+        val unassignedCount = sorted.count { it.profileId == null }
+        val available = if (JunkGenerationProfile.usesBalancedProfileAllocation(generatorVersion)) {
+            JunkGenerationProfile.allocateBalancedIds(
+                unassignedCount,
+                Random(generatorVersion),
+                assignedProfiles.sorted(),
+            ).iterator()
+        } else {
+            (0 until JunkGenerationProfile.CAPACITY).shuffled(Random(generatorVersion))
+                .filterNot(assignedProfiles::contains).iterator()
+        }
+        val resolved = sorted.map { project ->
             val seed = project.seed?.toLong()
                 ?: fingerprint("$generatorVersion:${project.projectId}").take(16).toULong(16).toLong()
             project.copy(profileId = project.profileId ?: available.next(), seed = seed.toString())

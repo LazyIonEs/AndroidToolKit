@@ -63,7 +63,7 @@ internal fun Long.formatAarMegabytes(): String {
 internal fun Long.formatAarSize(): String = "${formatAarMegabytes()} MB"
 
 internal const val JUNK_AAR_VERSION = "3.1.0"
-const val CURRENT_JUNK_GENERATOR_VERSION = 26
+const val CURRENT_JUNK_GENERATOR_VERSION = 30
 
 data class JunkGenerationStrategy(val generatorVersion: Int = CURRENT_JUNK_GENERATOR_VERSION)
 

@@ -50,6 +50,31 @@ internal object JunkCodeComposer {
     private data class StateFields(val hasLabel: Boolean, val extra: List<Pair<String, String>>)
     private val ordinaryRoles = setOf(Role.UTILITY, Role.DTO, Role.CONVERTER, Role.VALIDATOR,
         Role.COLLECTION, Role.CONFIG, Role.IMPLEMENTATION)
+    // Method kind indices: 0:(I)I, 1:(II)I, 2:(Str)Str, 3:(Str)Z, 4:(List)I, 5:(J)J, 6:(Z)I
+    private val extraMethodWeights = mapOf(
+        Roles.MODELS to intArrayOf(6, 5, 1, 1, 1, 5, 1),
+        Roles.RULES to intArrayOf(1, 1, 1, 12, 1, 1, 3),
+        Roles.COLLECTIONS to intArrayOf(2, 1, 1, 1, 13, 1, 1),
+        Roles.CONFIGURATION to intArrayOf(1, 2, 12, 1, 1, 1, 2),
+    )
+    private val profiledExtraMethodWeights = mapOf(
+        (Roles.MODELS to Program.ARITHMETIC) to intArrayOf(13, 6, 1, 1, 1, 1, 1),
+        (Roles.MODELS to Program.BRANCHING) to intArrayOf(1, 1, 1, 7, 1, 1, 12),
+        (Roles.MODELS to Program.ACCUMULATION) to intArrayOf(4, 1, 1, 1, 2, 14, 1),
+        (Roles.MODELS to Program.TEXT) to intArrayOf(1, 1, 13, 1, 1, 6, 1),
+        (Roles.RULES to Program.ARITHMETIC) to intArrayOf(1, 14, 1, 5, 1, 1, 1),
+        (Roles.RULES to Program.BRANCHING) to intArrayOf(1, 1, 1, 16, 1, 1, 3),
+        (Roles.RULES to Program.ACCUMULATION) to intArrayOf(1, 1, 1, 7, 12, 1, 1),
+        (Roles.RULES to Program.TEXT) to intArrayOf(1, 1, 10, 10, 1, 1, 1),
+        (Roles.COLLECTIONS to Program.ARITHMETIC) to intArrayOf(10, 1, 1, 1, 6, 4, 1),
+        (Roles.COLLECTIONS to Program.BRANCHING) to intArrayOf(1, 1, 1, 5, 6, 1, 9),
+        (Roles.COLLECTIONS to Program.ACCUMULATION) to intArrayOf(1, 2, 1, 1, 17, 1, 1),
+        (Roles.COLLECTIONS to Program.TEXT) to intArrayOf(1, 1, 14, 1, 5, 1, 1),
+        (Roles.CONFIGURATION to Program.ARITHMETIC) to intArrayOf(1, 9, 1, 1, 1, 10, 1),
+        (Roles.CONFIGURATION to Program.BRANCHING) to intArrayOf(1, 1, 6, 1, 1, 1, 13),
+        (Roles.CONFIGURATION to Program.ACCUMULATION) to intArrayOf(1, 1, 3, 1, 8, 9, 1),
+        (Roles.CONFIGURATION to Program.TEXT) to intArrayOf(1, 1, 16, 1, 1, 1, 3),
+    )
 
     fun compose(unit: JunkCodeUnit, resourceNamespace: String, policy: JunkGenerationPolicy): JunkComposedUnit {
         val random = Random(unit.seed)
@@ -348,6 +373,46 @@ internal object JunkCodeComposer {
                     else -> {
                         visitLdcInsn(0x7fff)
                         visitInsn(IAND)
+                    }
+                }
+                policy.profile?.takeIf { it.usesProfiledLifecycleResume }?.let { profile ->
+                    when (profile.roles) {
+                        Roles.MODELS -> {
+                            visitInsn(ICONST_1)
+                            visitInsn(IADD)
+                        }
+                        Roles.RULES -> {
+                            visitInsn(ICONST_1)
+                            visitInsn(IOR)
+                        }
+                        Roles.COLLECTIONS -> {
+                            visitInsn(ICONST_3)
+                            visitInsn(IXOR)
+                        }
+                        Roles.CONFIGURATION -> {
+                            visitInsn(ICONST_1)
+                            visitInsn(ISUB)
+                        }
+                    }
+                    when (profile.program) {
+                        Program.ARITHMETIC -> {
+                            visitInsn(ICONST_1)
+                            visitInsn(IUSHR)
+                        }
+                        Program.BRANCHING -> {
+                            val nonNegative = Label()
+                            visitInsn(DUP)
+                            visitJumpInsn(IFGE, nonNegative)
+                            visitInsn(INEG)
+                            visitLabel(nonNegative)
+                        }
+                        Program.ACCUMULATION -> {
+                            visitInsn(DUP)
+                            visitInsn(ICONST_2)
+                            visitInsn(ISHR)
+                            visitInsn(IXOR)
+                        }
+                        Program.TEXT -> visitInsn(I2S)
                     }
                 }
                 writeState(unit.activityName, state)
@@ -853,7 +918,10 @@ internal object JunkCodeComposer {
             // Reaching the method minimum uses a separate stream so the unit's other methods stay deterministic.
             val methodRandom = if (index < extraCount) random else Random(policy.seedFor(owner.hashCode()))
             val name = "step${index}_${methodRandom.nextInt(0x1000).toString(16)}"
-            when (methodRandom.nextInt(7)) {
+            val kind = selectExtraMethodKind(methodRandom, policy.profile)
+            when (kind) {
+                in 7 until JunkExtraMethodFamilies.TOTAL_KIND_COUNT ->
+                    JunkExtraMethodFamilies.emit(writer, name, kind, methodRandom, policy)
                 0 -> writer.method(ACC_PUBLIC, name, "(I)I") {
                     AndroidJunkBytecodeInject.composeInt(this, methodRandom, 1, 2, 3, policy.maxMethodOperations,
                         sharedHelper = shared, input = input, stepProfile = policy.profile)
@@ -889,6 +957,38 @@ internal object JunkCodeComposer {
                 }
             }
         }
+    }
+
+    private fun selectExtraMethodKind(random: Random, profile: JunkGenerationProfile?): Int {
+        val weights = when {
+            profile?.usesExpandedExtraMethodFamilies == true ->
+                return JunkExtraMethodFamilies.selectKind(random, profile)
+            profile?.usesProfiledExtraMethodWeights == true -> {
+                val adjusted = profiledExtraMethodWeights.getValue(profile.roles to profile.program).copyOf()
+                when (profile.input) {
+                    Input.INTEGER -> adjusted[0] += 10
+                    Input.PAIR -> adjusted[1] += 10
+                    Input.WIDE -> adjusted[5] += 10
+                    Input.TEXT -> when (profile.roles) {
+                        Roles.RULES -> adjusted[3] += 10
+                        Roles.MODELS -> {
+                            adjusted[2] += 5
+                            adjusted[3] += 5
+                        }
+                        else -> adjusted[2] += 10
+                    }
+                }
+                adjusted
+            }
+            profile?.usesRoleWeightedExtraMethods == true -> extraMethodWeights.getValue(profile.roles)
+            else -> return random.nextInt(7)
+        }
+        var remaining = random.nextInt(weights.sum())
+        for (kind in weights.indices) {
+            remaining -= weights[kind]
+            if (remaining < 0) return kind
+        }
+        return weights.lastIndex
     }
 
     private fun textMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
@@ -1250,6 +1350,35 @@ internal object JunkCodeComposer {
                 visitInsn(DUP)
                 visitVarInsn(ISTORE, 2)
                 visitJumpInsn(IFEQ, rejected)
+                if (profile.usesProgramSpecificPredicates) {
+                    when (profile.program) {
+                        Program.ARITHMETIC -> {
+                            val ok = Label()
+                            visitVarInsn(ILOAD, 2)
+                            visitInsn(ICONST_1)
+                            visitInsn(IAND)
+                            visitJumpInsn(IFNE, ok)
+                            visitVarInsn(ILOAD, 2)
+                            visitLdcInsn(96)
+                            visitJumpInsn(IF_ICMPGT, rejected)
+                            visitLabel(ok)
+                        }
+                        Program.BRANCHING -> {
+                            visitVarInsn(ALOAD, 1)
+                            visitInsn(ICONST_0)
+                            visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "charAt", "(I)C", false)
+                            visitLdcInsn(' '.code)
+                            visitJumpInsn(IF_ICMPEQ, rejected)
+                        }
+                        Program.ACCUMULATION -> {
+                            visitVarInsn(ALOAD, 1)
+                            visitLdcInsn('\n'.code)
+                            visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "indexOf", "(I)I", false)
+                            visitJumpInsn(IFGE, rejected)
+                        }
+                        Program.TEXT -> Unit
+                    }
+                }
             }
             // Composed predicates use short-circuit conjunction or disjunction. Every index is
             // valid after the nonempty guard, and all scans are bounded to 256 characters.
@@ -1653,6 +1782,7 @@ internal object JunkCodeComposer {
     private fun selectStrings(writer: ClassWriter, random: Random, policy: JunkGenerationPolicy) {
         val profile = policy.methodBodyProfile
         val program = profile?.takeIf { it.usesProfiledFilters }?.program
+        val specialized = profile?.takeIf { it.usesRoleAndInputStringSelection }
         writer.method(ACC_PUBLIC, "selectStrings", "(Ljava/util/List;)Ljava/util/List;") {
             val limit = random.nextInt(4, 17)
             val minimumLength = random.nextInt(1, 9)
@@ -1668,10 +1798,14 @@ internal object JunkCodeComposer {
                 visitTypeInsn(INSTANCEOF, "java/lang/String")
                 visitJumpInsn(IFEQ, next)
                 program?.let { prepareListString(it, next) }
-                loadListString()
-                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
-                visitLdcInsn(minimumLength)
-                visitJumpInsn(IF_ICMPLT, next)
+                if (specialized == null) {
+                    loadListString()
+                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+                    visitLdcInsn(minimumLength)
+                    visitJumpInsn(IF_ICMPLT, next)
+                } else {
+                    emitSpecializedStringSelection(specialized, minimumLength, next)
+                }
                 visitVarInsn(ALOAD, 2)
                 visitVarInsn(ALOAD, 5)
                 visitMethodInsn(INVOKEVIRTUAL, "java/util/ArrayList", "add", "(Ljava/lang/Object;)Z", false)
@@ -1680,6 +1814,72 @@ internal object JunkCodeComposer {
             visitLabel(end)
             visitVarInsn(ALOAD, 2)
             visitInsn(ARETURN)
+        }
+    }
+
+    private fun MethodVisitor.emitSpecializedStringSelection(
+        profile: JunkGenerationProfile,
+        minimumLength: Int,
+        next: Label,
+    ) {
+        when (profile.input) {
+            Input.INTEGER -> {
+                loadListString()
+                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+                visitLdcInsn(minimumLength)
+                visitJumpInsn(IF_ICMPLT, next)
+            }
+            Input.PAIR -> {
+                loadListString()
+                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+                visitVarInsn(ISTORE, 6)
+                visitVarInsn(ILOAD, 6)
+                visitLdcInsn(minimumLength)
+                visitJumpInsn(IF_ICMPLT, next)
+                visitVarInsn(ILOAD, 6)
+                visitLdcInsn(64)
+                visitJumpInsn(IF_ICMPGT, next)
+            }
+            Input.WIDE -> {
+                loadListString()
+                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+                visitInsn(I2L)
+                visitLdcInsn(minimumLength.toLong())
+                visitInsn(LCMP)
+                visitJumpInsn(IFLT, next)
+            }
+            Input.TEXT -> {
+                loadListString()
+                trimText()
+                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+                visitLdcInsn(minimumLength)
+                visitJumpInsn(IF_ICMPLT, next)
+            }
+        }
+        when (profile.roles) {
+            Roles.MODELS -> Unit
+            Roles.RULES -> {
+                loadListString()
+                loadListString()
+                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+                visitInsn(ICONST_1)
+                visitInsn(ISUB)
+                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "charAt", "(I)C", false)
+                visitMethodInsn(INVOKESTATIC, "java/lang/Character", "isLetterOrDigit", "(C)Z", false)
+                visitJumpInsn(IFEQ, next)
+            }
+            Roles.COLLECTIONS -> {
+                visitVarInsn(ALOAD, 2)
+                visitVarInsn(ALOAD, 5)
+                visitMethodInsn(INVOKEVIRTUAL, "java/util/ArrayList", "contains", "(Ljava/lang/Object;)Z", false)
+                visitJumpInsn(IFNE, next)
+            }
+            Roles.CONFIGURATION -> {
+                loadListString()
+                visitLdcInsn('='.code)
+                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "indexOf", "(I)I", false)
+                visitJumpInsn(IFEQ, next)
+            }
         }
     }
 

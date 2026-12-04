@@ -14,6 +14,7 @@ import org.tool.kit.data.generator.JunkDrawableUse
 import org.tool.kit.data.generator.JunkGenerationPolicy
 import org.tool.kit.data.generator.JunkGenerationProfile
 import org.tool.kit.data.generator.JunkLayoutComposer
+import org.tool.kit.data.generator.JunkLayoutTheme
 import org.tool.kit.data.generator.JunkResourceBudget
 import org.tool.kit.data.generator.JunkResourcePool
 import org.w3c.dom.Element
@@ -368,6 +369,227 @@ class JunkLayoutResourceTest {
         }
         val paths = workOne.walkTopDown().filter { it.isFile }.map { it.relativeTo(workOne).path }.toList()
         paths.forEach { assertContentEquals(workOne.resolve(it).readBytes(), workTwo.resolve(it).readBytes()) }
+    }
+
+    @Test fun allSixteenLayoutThemesHaveDisjointPalettesWordsAndSameRoleMetricsWithAccessibleContrast() {
+        val hexPattern = Regex("#[0-9A-F]{6}")
+        val themes = JunkLayoutTheme.allThemes()
+        assertEquals(16, themes.size)
+        val seenColors = mutableSetOf<String>()
+        val wordSets = mutableListOf<Set<String>>()
+
+        fun relLum(hex: String): Double {
+            fun chan(offset: Int): Double {
+                val s = hex.substring(offset, offset + 2).toInt(16) / 255.0
+                return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * chan(1) + 0.7152 * chan(3) + 0.0722 * chan(5)
+        }
+        fun contrast(a: String, b: String): Double {
+            val l1 = relLum(a); val l2 = relLum(b)
+            return (maxOf(l1, l2) + 0.05) / (minOf(l1, l2) + 0.05)
+        }
+
+        for (theme in themes) {
+            val bgs = theme.backgrounds + listOf(theme.surfaceDrawableColor, theme.controlDrawableColor)
+            val fgs = theme.foregrounds + listOf(theme.controlStrokeColor, theme.iconFillColor)
+            val allColors = bgs + fgs
+            assertEquals(allColors.size, allColors.distinct().size)
+            for (c in allColors) {
+                assertTrue(hexPattern.matches(c), "Invalid hex: $c")
+                assertTrue(seenColors.add(c), "Color collision: $c")
+            }
+            for (bg in bgs) {
+                for (fg in fgs) {
+                    assertTrue(contrast(bg, fg) >= 4.5, "Low contrast $bg vs $fg in ${theme.roles}/${theme.input}")
+                }
+            }
+            val rangeWords = theme.rangeTheme?.let {
+                it.modes + listOf(it.lowLabel, it.highLabel, it.prefix, it.modeDescription, it.previewLabel)
+            }.orEmpty()
+            val settingsWords = theme.settingsTheme?.let {
+                it.sliderLabels + it.switchLabels + listOf(it.enableAdjustmentsLabel)
+            }.orEmpty()
+            val words = (theme.labels + theme.qualifiers + theme.stringLabels + rangeWords + settingsWords +
+                listOf(theme.actionLabel, theme.toggleOnLabel, theme.toggleOffLabel, theme.imageDescription))
+                .flatMap { Regex("[A-Za-z]+").findAll(it).map { m -> m.value.lowercase() } }
+                .toSet()
+            for ((idx, prev) in wordSets.withIndex()) {
+                assertTrue((words intersect prev).isEmpty(), "Word collision with theme $idx: ${words intersect prev}")
+            }
+            wordSets += words
+        }
+
+        for (group in themes.groupBy { it.roles }.values) {
+            assertEquals(4, group.size)
+            val dimSets = group.map { setOf("${it.widgetPaddingDp}dp", "${it.containerPaddingDp}dp", "${it.rootPaddingDp}dp", "${it.bodyTextSizeSp}sp", "${it.titleTextSizeSp}sp") }
+            for (i in dimSets.indices) {
+                for (j in i + 1 until dimSets.size) {
+                    assertTrue((dimSets[i] intersect dimSets[j]).isEmpty(), "Dim collision in ${group.first().roles}")
+                }
+            }
+        }
+    }
+
+    @Test fun v27RulesThemesSeparateTextAndNumericRulePagesAndPreserveV26() {
+        data class Collected(
+            val colors: Set<String>,
+            val dims: Set<String>,
+            val directTexts: Set<String>,
+            val stringValues: Set<String>,
+            val words: Set<String>,
+        )
+
+        var folderCounter = 0
+        fun generateThemed(profileId: Int, version: Int): Collected {
+            val work = temporary.newFolder("theme-${folderCounter++}-$profileId-$version")
+            val budget = JunkResourceBudget(total = 32, drawable = 8, mipmap = 0, anim = 4, string = 16, assets = 0, newResourceProbability = 1.0)
+            val profile = JunkGenerationProfile(profileId, version)
+            val policy = JunkGenerationPolicy(seed = 2701L, resources = budget, profile = profile)
+            val theme = if (version >= 27) JunkLayoutTheme.forProfile(profile) else null
+            val pool = JunkResourcePool(work, "v${version}_", budget, reuseIdenticalContent = true,
+                groupStringValues = true, useDrawablePalettes = true, shareVectorIcons = true,
+                shareResourcePresets = true, theme = theme)
+            val colors = mutableSetOf<String>()
+            val dims = mutableSetOf<String>()
+            val directTexts = mutableSetOf<String>()
+            val words = mutableSetOf<String>()
+            val dimKeys = setOf("padding", "layout_marginTop", "layout_marginStart", "layout_marginEnd", "textSize")
+            val dimValue = Regex("\\d+(dp|sp)")
+
+            repeat(32) { idx ->
+                val result = JunkLayoutComposer.compose("screen_$idx", Random(policy.seedFor(idx, 4)), pool, emptyList(), policy)
+                assertTrue(result.xml.toByteArray().size <= policy.maxLayoutBytes)
+                assertTrue(result.nodes <= policy.maxLayoutNodes && result.depth <= policy.maxLayoutDepth)
+                val doc = parse(result.xml)
+                for (el in elements(doc)) {
+                    if (el.tagName == "Button" || el.tagName == "EditText") {
+                        assertEquals("48dp", el.getAttributeNS(ANDROID, "minHeight"))
+                    }
+                    for (a in 0 until el.attributes.length) {
+                        val attr = el.attributes.item(a)
+                        val v = attr.nodeValue
+                        if ((attr.localName == "textColor" || attr.localName == "background") && v.startsWith("#")) colors += v.uppercase()
+                        if (attr.localName in dimKeys && dimValue.matches(v)) dims += v
+                        if (attr.localName == "text" && !v.startsWith("@")) {
+                            directTexts += v
+                            Regex("[A-Za-z]+").findAll(v).forEach { words += it.value.lowercase() }
+                        }
+                    }
+                }
+            }
+            pool.finish()
+            val stringValues = mutableSetOf<String>()
+            val valuesFile = work.resolve("res/values/v${version}_pool_strings.xml")
+            assertTrue(valuesFile.isFile)
+            val strDoc = parse(valuesFile.readText())
+            val nodes = strDoc.getElementsByTagName("string")
+            for (i in 0 until nodes.length) {
+                val text = nodes.item(i).textContent
+                stringValues += text
+                Regex("[A-Za-z]+").findAll(text).forEach { words += it.value.lowercase() }
+            }
+            assertTrue(pool.snapshot().generated.values.sum() <= budget.total)
+            return Collected(colors, dims, directTexts, stringValues, words)
+        }
+
+        val textRules = generateThemed(125, 27)   // RULES / TEXT
+        val numericRules = generateThemed(109, 27) // RULES / WIDE
+        assertTrue((textRules.colors intersect numericRules.colors).isEmpty())
+        assertTrue((textRules.dims intersect numericRules.dims).isEmpty())
+        assertTrue((textRules.directTexts intersect numericRules.directTexts).isEmpty())
+        assertTrue((textRules.words intersect numericRules.words).isEmpty())
+        assertTrue(textRules.words.containsAll(listOf("character", "length", "pattern", "match")))
+        assertTrue(numericRules.words.containsAll(listOf("lower", "upper", "limit", "step", "unit")))
+
+        // V26 layouts and strings continue to share the legacy palette and copy across profiles.
+        val v26One = generateThemed(125, 26)
+        val v26Two = generateThemed(109, 26)
+        assertTrue(v26One.colors.isNotEmpty() && v26One.colors == v26Two.colors)
+        assertTrue((v26One.words intersect v26Two.words).size >= 6)
+        assertEquals(v26One, generateThemed(125, 26))
+    }
+
+    @Test fun allSixtyFourV29LayoutThemesHaveDisjointPalettesWordsAndMetricsWithAccessibleContrast() {
+        val hexPattern = Regex("#[0-9A-F]{6}")
+        val themes = JunkLayoutTheme.allExpandedThemes()
+        assertEquals(64, themes.size)
+        val seenColors = mutableSetOf<String>()
+        val wordSets = mutableListOf<Set<String>>()
+
+        fun relLum(hex: String): Double {
+            fun chan(offset: Int): Double {
+                val s = hex.substring(offset, offset + 2).toInt(16) / 255.0
+                return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * chan(1) + 0.7152 * chan(3) + 0.0722 * chan(5)
+        }
+        fun contrast(a: String, b: String): Double {
+            val l1 = relLum(a); val l2 = relLum(b)
+            return (maxOf(l1, l2) + 0.05) / (minOf(l1, l2) + 0.05)
+        }
+
+        for (theme in themes) {
+            val bgs = theme.backgrounds + listOf(theme.surfaceDrawableColor, theme.controlDrawableColor)
+            val fgs = theme.foregrounds + listOf(theme.controlStrokeColor, theme.iconFillColor)
+            val allColors = bgs + fgs
+            assertEquals(allColors.size, allColors.distinct().size)
+            for (c in allColors) {
+                assertTrue(hexPattern.matches(c), "Invalid hex: $c")
+                assertTrue(seenColors.add(c), "Color collision: $c")
+            }
+            for (bg in bgs) {
+                for (fg in fgs) {
+                    assertTrue(contrast(bg, fg) >= 4.5, "Low contrast $bg vs $fg in ${theme.roles}/${theme.input}")
+                }
+            }
+            val rangeWords = theme.rangeTheme?.let {
+                it.modes + listOf(it.lowLabel, it.highLabel, it.prefix, it.modeDescription, it.previewLabel)
+            }.orEmpty()
+            val settingsWords = theme.settingsTheme?.let {
+                it.sliderLabels + it.switchLabels + listOf(it.enableAdjustmentsLabel)
+            }.orEmpty()
+            val words = (theme.labels + theme.qualifiers + theme.stringLabels + rangeWords + settingsWords +
+                listOf(theme.actionLabel, theme.toggleOnLabel, theme.toggleOffLabel, theme.imageDescription))
+                .flatMap { Regex("[A-Za-z]+").findAll(it).map { m -> m.value.lowercase() } }
+                .toSet()
+            assertEquals(13, words.size, "Unexpected word count in ${theme.roles}/${theme.input}: $words")
+            assertTrue(words.all { it.length >= 3 })
+            for ((idx, prev) in wordSets.withIndex()) {
+                assertTrue((words intersect prev).isEmpty(), "Word collision with expanded theme $idx: ${words intersect prev}")
+            }
+            wordSets += words
+        }
+        assertEquals(640, seenColors.size)
+
+        // Check dimension disjointness within both (Roles, Input, *) and (Roles, *, Program) across all 64 keys.
+        fun dimsOf(role: JunkGenerationProfile.Roles, input: JunkGenerationProfile.Input, program: JunkGenerationProfile.Program): Set<String> {
+            val t = JunkLayoutTheme.forProfile(JunkGenerationProfile((role.ordinal * 4 + input.ordinal) * 16 + program.ordinal, 29))
+            return setOf("${t.widgetPaddingDp}dp", "${t.containerPaddingDp}dp", "${t.rootPaddingDp}dp", "${t.bodyTextSizeSp}sp", "${t.titleTextSizeSp}sp")
+        }
+        for (role in JunkGenerationProfile.Roles.entries) {
+            for (input in JunkGenerationProfile.Input.entries) {
+                val group = JunkGenerationProfile.Program.entries.map { dimsOf(role, input, it) }
+                for (i in group.indices) for (j in i + 1 until group.size) {
+                    assertTrue((group[i] intersect group[j]).isEmpty(), "Dim collision in ($role, $input, *)")
+                }
+            }
+            for (program in JunkGenerationProfile.Program.entries) {
+                val group = JunkGenerationProfile.Input.entries.map { dimsOf(role, it, program) }
+                for (i in group.indices) for (j in i + 1 until group.size) {
+                    assertTrue((group[i] intersect group[j]).isEmpty(), "Dim collision in ($role, *, $program)")
+                }
+            }
+        }
+
+        // Profiles 120 and 121 share (RULES, TEXT) in V28, and are fully disjoint in V29.
+        val v28A = JunkLayoutTheme.forProfile(JunkGenerationProfile(120, 28))
+        val v28B = JunkLayoutTheme.forProfile(JunkGenerationProfile(121, 28))
+        assertEquals(v28A, v28B)
+        val v29A = JunkLayoutTheme.forProfile(JunkGenerationProfile(120, 29))
+        val v29B = JunkLayoutTheme.forProfile(JunkGenerationProfile(121, 29))
+        assertNotEquals(v29A.backgrounds, v29B.backgrounds)
+        assertTrue((v29A.labels intersect v29B.labels).isEmpty())
     }
 
     private fun parse(xml: String): Element = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }

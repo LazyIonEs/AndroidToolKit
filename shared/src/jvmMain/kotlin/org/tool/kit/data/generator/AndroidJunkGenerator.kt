@@ -90,12 +90,14 @@ class AndroidJunkGenerator(
                     }
                 }
             }
+            val layoutTheme = policy.profile?.takeIf { it.usesPurposeLayoutThemes }?.let(JunkLayoutTheme::forProfile)
             val pool = JunkResourcePool(workspace, "${resPrefix}r${token}_", policy.resources,
                 reuseIdenticalContent = policy.profile?.reusesIdenticalResources == true,
                 groupStringValues = policy.profile?.groupsStringResources == true,
                 useDrawablePalettes = policy.profile?.usesDrawablePalettes == true,
                 shareVectorIcons = policy.profile?.sharesVectorIcons == true,
-                shareResourcePresets = policy.profile?.sharesResourcePresets == true)
+                shareResourcePresets = policy.profile?.sharesResourcePresets == true,
+                theme = layoutTheme)
             val ids = sortedSetOf<String>()
             val layoutFingerprints = mutableSetOf<String>()
             val layoutTypes = sortedSetOf<String>()

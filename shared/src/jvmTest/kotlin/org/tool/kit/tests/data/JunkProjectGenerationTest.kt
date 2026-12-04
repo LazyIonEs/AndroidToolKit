@@ -4,6 +4,8 @@ import java.io.File
 import java.nio.file.Files
 import java.util.jar.JarInputStream
 import java.util.zip.ZipFile
+import kotlin.random.Random
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -17,10 +19,13 @@ import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes.ASM9
+import org.tool.kit.data.generator.JunkGeneratedArchive
+import org.tool.kit.data.generator.JunkGenerationPolicy
 import org.tool.kit.data.generator.JunkGenerationProfile
 import org.tool.kit.data.generator.JunkProject
 import org.tool.kit.data.generator.JunkProjectGenerator
 import org.tool.kit.data.generator.JunkProjectManifest
+import org.tool.kit.data.generator.MultiAarGenerator
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -554,6 +559,176 @@ class JunkProjectGenerationTest {
                 compare = true, generatorVersion = baselineVersion + 1)
             return Json.parseToJsonElement(requireNotNull(original.comparison).readText()).jsonObject to
                 Json.parseToJsonElement(requireNotNull(optimized.comparison).readText()).jsonObject
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun v28RemovesSelectStringsOverlapBetweenProfiles125And21() {
+        val (original, optimized) = compareVersions(
+            listOf(
+                project(125).copy(packageName = "com.samples.project125", packageCount = 48, profileId = 125, seed = "5362614444817832887"),
+                project(21).copy(packageName = "com.samples.project21", packageCount = 48, profileId = 21, seed = "-5425792885374133767"),
+            ),
+            baselineVersion = 27,
+        )
+        val before = original.onlyPair()
+        val after = optimized.onlyPair()
+        assertTrue(before.getValue("methodOverlap").jsonPrimitive.double > 0.0)
+        assertEquals(0.0, after.getValue("methodOverlap").jsonPrimitive.double)
+        assertEquals(0.0, after.getValue("classStructureOverlap").jsonPrimitive.double)
+        assertEquals(0.0, after.getValue("callPatternOverlap").jsonPrimitive.double)
+        assertEquals(0.0, after.getValue("callEdgeOverlap").jsonPrimitive.double)
+    }
+
+    @Test fun v29RemovesBooleanMethodOverlapBetweenAdjacentRulesPrograms() {
+        val (original, optimized) = compareVersions(
+            listOf(
+                project(122).copy(packageName = "com.samples.project122", packageCount = 240, profileId = 109, seed = "-2911541939738070759"),
+                project(145).copy(packageName = "com.samples.project145", packageCount = 240, profileId = 108, seed = "572092734568408078"),
+            ),
+            baselineVersion = 28,
+        )
+        val before = original.onlyPair()
+        val after = optimized.onlyPair()
+        assertTrue(before.getValue("methodOverlap").jsonPrimitive.double > 0.01)
+        assertEquals(0.0, after.getValue("methodOverlap").jsonPrimitive.double)
+        assertEquals(0.0, after.getValue("callEdgeOverlap").jsonPrimitive.double)
+        assertEquals(
+            original.getValue("archives").jsonArray.map { it.jsonObject.getValue("callEdgeHistogram") },
+            optimized.getValue("archives").jsonArray.map { it.jsonObject.getValue("callEdgeHistogram") },
+        )
+    }
+
+    @Test fun balancesManifestProfilesAcrossBatchSizesWhilePreservingExplicitAssignments() {
+        for (count in listOf(5, 30, 100)) {
+            val manifest = JunkProjectManifest((1..count).map(::project), generatorVersion = 27)
+            val resolved = manifest.resolve()
+            assertEquals(resolved, manifest.copy(projects = manifest.projects.reversed()).resolve())
+            assertEquals(resolved, resolved.resolve())
+
+            val profiles = resolved.projects.map { JunkGenerationProfile(requireNotNull(it.profileId), 27) }
+            assertBalancedProfiles(profiles, count)
+        }
+
+        // Preserve explicit profileId and seed while still balancing remaining unassigned projects.
+        val pinned = project(1).copy(profileId = 125, seed = "5362614444817832887")
+        val mixed = JunkProjectManifest(listOf(pinned) + (2..30).map(::project), generatorVersion = 27).resolve()
+        assertEquals(pinned, mixed.projects.first { it.projectId == pinned.projectId })
+        assertBalancedProfiles(mixed.projects.map { JunkGenerationProfile(requireNotNull(it.profileId), 27) }, 30)
+
+        // Appending a new project to an already resolved manifest keeps previous assignments intact.
+        val five = JunkProjectManifest((1..5).map(::project), generatorVersion = 27).resolve()
+        val expanded = five.copy(projects = five.projects + project(6)).resolve()
+        assertEquals(five.projects, expanded.projects.filterNot { it.projectId == project(6).projectId })
+
+        // V26 manifest resolution remains unchanged for historical rebuilds.
+        val v26 = JunkProjectManifest((1..5).map(::project), generatorVersion = 26).resolve()
+        assertEquals(v26, JunkProjectManifest((1..5).map(::project), generatorVersion = 26).resolve())
+    }
+
+    @Test fun balancesMultiAarProfilesFor5And30And100WithDeterministicSeeds() = runBlocking {
+        val root = Files.createTempDirectory("toolkit-balanced-batch-test-").toFile()
+        try {
+            suspend fun captureProfiles(count: Int, seed: Long, version: Int): List<JunkGenerationProfile> {
+                val out = root.resolve("run-$count-$seed-$version").apply { mkdirs() }
+                val captured = Array<JunkGenerationProfile?>(count) { null }
+                val indexByPkg = mutableMapOf<String, Int>()
+                val configs = MultiAarGenerator.configurations(count, 1, 1, 1, 1, Random(seed))
+                configs.forEachIndexed { idx, cfg -> indexByPkg[cfg.packageName] = idx }
+                MultiAarGenerator.generate(
+                    root.path, out.path, "batch", count, 1, 1, 1, 1,
+                    Random(seed), JunkGenerationPolicy(seed = seed), profileVersion = version,
+                ) { entry, stage ->
+                    val idx = indexByPkg.getValue(entry.packageName)
+                    captured[idx] = entry.policy.profile
+                    JunkGeneratedArchive(stage.resolve("${entry.packageName}.aar").apply { writeText("ok") })
+                }
+                return captured.map { requireNotNull(it) }
+            }
+
+            for (count in listOf(5, 30, 100)) {
+                val first = captureProfiles(count, seed = 20261203L, version = 27)
+                val repeated = captureProfiles(count, seed = 20261203L, version = 27)
+                assertEquals(first, repeated)
+                assertBalancedProfiles(first, count)
+
+                val otherSeed = captureProfiles(count, seed = 99887766L, version = 27)
+                assertBalancedProfiles(otherSeed, count)
+                assertFalse(first.map { it.id } == otherSeed.map { it.id })
+            }
+
+            // V26 batch profile allocation preserves the legacy shuffle order.
+            val legacyExpected = (0 until JunkGenerationProfile.CAPACITY)
+                .shuffled(Random(JunkGenerationPolicy(seed = 20261203L).seedFor(0, 13)))
+                .take(5)
+                .map { JunkGenerationProfile(it, 26) }
+            assertEquals(legacyExpected, captureProfiles(5, seed = 20261203L, version = 26))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun assertBalancedProfiles(profiles: List<JunkGenerationProfile>, count: Int) {
+        assertEquals(count, profiles.map { it.id }.distinct().size)
+        fun spread(counts: Collection<Int>, buckets: Int): Int {
+            val full = counts.toMutableList()
+            while (full.size < buckets) full += 0
+            return full.max() - full.min()
+        }
+        assertTrue(spread(profiles.groupingBy { it.roles }.eachCount().values, 4) <= 1, "roles imbalance at $count")
+        assertTrue(spread(profiles.groupingBy { it.program }.eachCount().values, 4) <= 1, "program imbalance at $count")
+        assertTrue(spread(profiles.groupingBy { it.calls }.eachCount().values, 4) <= 1, "calls imbalance at $count")
+        assertTrue(spread(profiles.groupingBy { it.input }.eachCount().values, 4) <= 1, "input imbalance at $count")
+        val stateMaxSpread = if (count % 4 == 0 && count % 16 != 0) 2 else 1
+        assertTrue(spread(profiles.groupingBy { it.state }.eachCount().values, 4) <= stateMaxSpread, "state imbalance at $count")
+
+        val triples = profiles.groupingBy { Triple(it.roles, it.program, it.calls) }.eachCount()
+        assertTrue(spread(triples.values, 64) <= 1, "(roles, program, calls) triple imbalance at $count")
+        assertTrue(spread(profiles.groupingBy { it.roles to it.program }.eachCount().values, 16) <= 1)
+        assertTrue(spread(profiles.groupingBy { it.roles to it.calls }.eachCount().values, 16) <= 1)
+        assertTrue(spread(profiles.groupingBy { it.program to it.calls }.eachCount().values, 16) <= 1)
+
+        if (count == 5) {
+            val dims = profiles.map { listOf(it.roles.ordinal, it.input.ordinal, it.calls.ordinal, it.program.ordinal, it.state.ordinal) }
+            assertTrue((0..4).all { col -> dims.map { it[col] }.toSet().size == 4 })
+            for (i in dims.indices) {
+                for (j in i + 1 until dims.size) {
+                    assertTrue(dims[i].zip(dims[j]).count { (a, b) -> a != b } >= 4)
+                }
+            }
+        }
+    }
+
+    @Test fun v30EliminatesOnResumeOverlapAndPreservesZeroCallEdges() {
+        val root = Files.createTempDirectory("toolkit-v30-onresume-").toFile()
+        try {
+            val projects = listOf(
+                JunkProject("project-124", "com.fixture.p124", 48, 2, "p124_", profileId = 54, seed = "124"),
+                JunkProject("project-141", "com.fixture.p141", 48, 2, "p141_", profileId = 190, seed = "141"),
+            )
+            val v29Manifest = root.resolve("v29.json").apply {
+                writeText(Json.encodeToString(JunkProjectManifest(projects, generatorVersion = 29)))
+            }
+            val v30Manifest = root.resolve("v30.json").apply {
+                writeText(Json.encodeToString(JunkProjectManifest(projects, generatorVersion = 30)))
+            }
+
+            val v29 = JunkProjectGenerator.generate(v29Manifest, root.resolve("out-v29"), compare = true)
+            val v30 = JunkProjectGenerator.generate(v30Manifest, root.resolve("out-v30"), compare = true)
+
+            val v29Pair = Json.parseToJsonElement(requireNotNull(v29.comparison).readText())
+                .jsonObject.getValue("pairs").jsonArray.single().jsonObject
+            val v30Pair = Json.parseToJsonElement(requireNotNull(v30.comparison).readText())
+                .jsonObject.getValue("pairs").jsonArray.single().jsonObject
+
+            val v29MethodOverlap = v29Pair.getValue("methodOverlap").jsonPrimitive.content.toDouble()
+            val v30MethodOverlap = v30Pair.getValue("methodOverlap").jsonPrimitive.content.toDouble()
+            val v30CallEdgeOverlap = v30Pair.getValue("callEdgeOverlap").jsonPrimitive.content.toDouble()
+
+            assertTrue(v29MethodOverlap > 0.0, "Expected V29 onResume overlap on 54 vs 190, got $v29MethodOverlap")
+            assertEquals(0.0, v30MethodOverlap, "Expected V30 methodOverlap == 0.0")
+            assertEquals(0.0, v30CallEdgeOverlap, "Expected V30 callEdgeOverlap == 0.0")
         } finally {
             root.deleteRecursively()
         }
