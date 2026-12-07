@@ -574,16 +574,54 @@ internal object JunkCodeComposer {
             visitVarInsn(ALOAD, 0)
             visitMethodInsn(INVOKESPECIAL, parent, "<init>", "()V", false)
             val initial = random.nextInt(1, 256)
-            initializeState(name, policy.state, initial)
-            if (fields.hasLabel) {
-                visitVarInsn(ALOAD, 0)
-                if (policy.profile?.usesRequiredFieldsOnly == true) {
-                    visitLdcInsn(initial)
-                    visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "toString", "(I)Ljava/lang/String;", false)
-                } else {
-                    visitLdcInsn("item${random.nextInt(1000)}")
+            val baseProfile = policy.profile?.takeIf { it.usesProfiledBaseApis }
+            if (baseProfile == null) {
+                initializeState(name, policy.state, initial)
+                if (fields.hasLabel) {
+                    visitVarInsn(ALOAD, 0)
+                    if (policy.profile?.usesRequiredFieldsOnly == true) {
+                        visitLdcInsn(initial)
+                        visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "toString", "(I)Ljava/lang/String;", false)
+                    } else {
+                        visitLdcInsn("item${random.nextInt(1000)}")
+                    }
+                    visitFieldInsn(PUTFIELD, name, "label", "Ljava/lang/String;")
                 }
-                visitFieldInsn(PUTFIELD, name, "label", "Ljava/lang/String;")
+            } else {
+                if (policy.state == State.ARRAY) {
+                    visitVarInsn(ALOAD, 0)
+                    visitInsn(ICONST_1)
+                    visitIntInsn(NEWARRAY, T_INT)
+                    visitFieldInsn(PUTFIELD, name, "state", policy.state.descriptor)
+                }
+                visitLdcInsn(initial)
+                emitProfileIntIdentityStamp(baseProfile)
+                val initialSlot = 1
+                visitVarInsn(ISTORE, initialSlot)
+                visitVarInsn(ALOAD, 0)
+                visitVarInsn(ILOAD, initialSlot)
+                writeState(name, policy.state)
+                if (fields.hasLabel) {
+                    visitVarInsn(ALOAD, 0)
+                    if (policy.profile.usesRequiredFieldsOnly) {
+                        visitVarInsn(ILOAD, initialSlot)
+                        when ((baseProfile.calls.ordinal + baseProfile.state.ordinal) % 4) {
+                            1 -> visitMethodInsn(INVOKESTATIC, "java/lang/String", "valueOf", "(I)Ljava/lang/String;", false)
+                            2 -> {
+                                visitInsn(I2L)
+                                visitMethodInsn(INVOKESTATIC, "java/lang/Long", "toString", "(J)Ljava/lang/String;", false)
+                            }
+                            3 -> {
+                                visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false)
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/Integer", "toString", "()Ljava/lang/String;", false)
+                            }
+                            else -> visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "toString", "(I)Ljava/lang/String;", false)
+                        }
+                    } else {
+                        visitLdcInsn("item${random.nextInt(1000)}")
+                    }
+                    visitFieldInsn(PUTFIELD, name, "label", "Ljava/lang/String;")
+                }
             }
             fields.extra.shuffled(random).forEach { (field, descriptor) ->
                 visitVarInsn(ALOAD, 0)
@@ -597,6 +635,51 @@ internal object JunkCodeComposer {
                 visitFieldInsn(PUTFIELD, name, field, descriptor)
             }
             visitInsn(RETURN)
+        }
+    }
+
+    private fun MethodVisitor.emitProfileIntIdentityStamp(profile: JunkGenerationProfile) {
+        when (profile.roles) {
+            Roles.MODELS -> { visitInsn(ICONST_0); visitInsn(IADD) }
+            Roles.RULES -> { visitInsn(ICONST_0); visitInsn(ISUB) }
+            Roles.COLLECTIONS -> { visitInsn(ICONST_0); visitInsn(IXOR) }
+            Roles.CONFIGURATION -> { visitInsn(ICONST_0); visitInsn(IOR) }
+        }
+        when (profile.input) {
+            Input.INTEGER -> { visitInsn(ICONST_1); visitInsn(IMUL) }
+            Input.PAIR -> { visitInsn(ICONST_M1); visitInsn(IAND) }
+            Input.WIDE -> { visitInsn(INEG); visitInsn(INEG) }
+            Input.TEXT -> { visitInsn(DUP); visitInsn(IAND) }
+        }
+        when (profile.calls) {
+            Calls.FAN_OUT -> { visitInsn(DUP); visitInsn(POP) }
+            Calls.CHAIN -> { visitInsn(DUP); visitInsn(IOR) }
+            Calls.PAIRS -> {
+                visitInsn(ICONST_1); visitInsn(IADD)
+                visitInsn(ICONST_1); visitInsn(ISUB)
+            }
+            Calls.TREE -> {
+                visitInsn(ICONST_1); visitInsn(IXOR)
+                visitInsn(ICONST_1); visitInsn(IXOR)
+            }
+        }
+        when (profile.program) {
+            Program.ARITHMETIC -> {
+                visitInsn(ICONST_1); visitInsn(ISUB)
+                visitInsn(ICONST_1); visitInsn(IADD)
+            }
+            Program.BRANCHING -> {
+                visitInsn(DUP); visitInsn(DUP)
+                visitInsn(POP); visitInsn(POP)
+            }
+            Program.ACCUMULATION -> {
+                visitInsn(ICONST_1); visitInsn(IMUL)
+                visitInsn(INEG); visitInsn(INEG)
+            }
+            Program.TEXT -> {
+                visitInsn(ICONST_0); visitInsn(IOR)
+                visitInsn(ICONST_M1); visitInsn(IAND)
+            }
         }
     }
 
@@ -742,7 +825,7 @@ internal object JunkCodeComposer {
                 2
             }
             AndroidJunkBytecodeInject.composeInt(this, random, programInput, 2, 3,
-                policy.maxMethodOperations, shared, policy.profile?.program)
+                policy.maxMethodOperations, shared, policy.profile?.program, apiProfile = policy.profile)
             val wideContextSlot = 4
             val scratchSlot = wideContextSlot + 2
             val aggregatesBranches = sharedProgram?.aggregatesBranches == true
@@ -784,11 +867,13 @@ internal object JunkCodeComposer {
 
     private fun dto(writer: ClassWriter, owner: String, policy: JunkGenerationPolicy, includeComparison: Boolean) {
         val state = policy.state
+        val baseProfile = policy.profile?.takeIf { it.usesProfiledBaseApis }
         writer.method(ACC_PUBLIC, "<init>", "(ILjava/lang/String;)V") {
             visitVarInsn(ALOAD, 0)
             visitMethodInsn(INVOKESPECIAL, owner, "<init>", "()V", false)
             visitVarInsn(ALOAD, 0)
             visitVarInsn(ILOAD, 1)
+            if (baseProfile != null) emitProfileIntIdentityStamp(baseProfile)
             writeState(owner, state)
             visitVarInsn(ALOAD, 0)
             visitVarInsn(ALOAD, 2)
@@ -798,20 +883,32 @@ internal object JunkCodeComposer {
         writer.method(ACC_PUBLIC, "getValue", "()I") {
             visitVarInsn(ALOAD, 0)
             readState(owner, state)
+            if (baseProfile != null) emitProfileIntIdentityStamp(baseProfile)
             visitInsn(IRETURN)
         }
         writer.method(ACC_PUBLIC, "setValue", "(I)V") {
             visitVarInsn(ALOAD, 0)
             visitVarInsn(ILOAD, 1)
+            if (baseProfile != null) emitProfileIntIdentityStamp(baseProfile)
             writeState(owner, state)
             visitInsn(RETURN)
         }
         writer.method(ACC_PUBLIC, "getLabel", "()Ljava/lang/String;") {
+            if (baseProfile != null) {
+                visitInsn(ICONST_0)
+                emitProfileIntIdentityStamp(baseProfile)
+                visitInsn(POP)
+            }
             visitVarInsn(ALOAD, 0)
             visitFieldInsn(GETFIELD, owner, "label", "Ljava/lang/String;")
             visitInsn(ARETURN)
         }
         writer.method(ACC_PUBLIC, "setLabel", "(Ljava/lang/String;)V") {
+            if (baseProfile != null) {
+                visitInsn(ICONST_0)
+                emitProfileIntIdentityStamp(baseProfile)
+                visitInsn(POP)
+            }
             visitVarInsn(ALOAD, 0)
             visitVarInsn(ALOAD, 1)
             visitFieldInsn(PUTFIELD, owner, "label", "Ljava/lang/String;")
@@ -822,6 +919,7 @@ internal object JunkCodeComposer {
             visitInsn(DUP)
             visitVarInsn(ALOAD, 0)
             readState(owner, state)
+            if (baseProfile != null) emitProfileIntIdentityStamp(baseProfile)
             visitVarInsn(ALOAD, 0)
             visitFieldInsn(GETFIELD, owner, "label", "Ljava/lang/String;")
             visitMethodInsn(INVOKESPECIAL, owner, "<init>", "(ILjava/lang/String;)V", false)
@@ -932,7 +1030,7 @@ internal object JunkCodeComposer {
             val name = "step${index}_${methodRandom.nextInt(0x1000).toString(16)}"
             val kind = selectExtraMethodKind(methodRandom, policy.profile)
             when (kind) {
-                in 7 until JunkExtraMethodFamilies.V31_TOTAL_KIND_COUNT ->
+                in 7 until JunkExtraMethodFamilies.V32_TOTAL_KIND_COUNT ->
                     JunkExtraMethodFamilies.emit(writer, name, kind, methodRandom, policy)
                 0 -> writer.method(ACC_PUBLIC, name, "(I)I") {
                     AndroidJunkBytecodeInject.composeInt(this, methodRandom, 1, 2, 3, policy.maxMethodOperations,
@@ -1004,6 +1102,11 @@ internal object JunkCodeComposer {
     }
 
     private fun textMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        val baseProfile = policy.profile?.takeIf { it.usesProfiledBaseApis }
+        if (baseProfile != null) {
+            profiledTextMethod(writer, name, random, policy, baseProfile)
+            return
+        }
         writer.method(ACC_PUBLIC, name, "(Ljava/lang/String;)Ljava/lang/String;") {
             val present = Label()
             visitVarInsn(ALOAD, 1)
@@ -1099,6 +1202,234 @@ internal object JunkCodeComposer {
                 }
             }
             visitVarInsn(ALOAD, 1)
+            visitInsn(ARETURN)
+        }
+    }
+
+    private fun profiledTextMethod(
+        writer: ClassWriter,
+        name: String,
+        random: Random,
+        policy: JunkGenerationPolicy,
+        profile: JunkGenerationProfile,
+    ) {
+        writer.method(ACC_PUBLIC, name, "(Ljava/lang/String;)Ljava/lang/String;") {
+            val present = Label()
+            visitVarInsn(ALOAD, 1)
+            visitJumpInsn(IFNONNULL, present)
+            visitLdcInsn("")
+            visitVarInsn(ASTORE, 1)
+            visitLabel(present)
+            visitInsn(ICONST_0)
+            emitProfileIntIdentityStamp(profile)
+            visitInsn(POP)
+            val budget = minOf(policy.maxMethodOperations, 6).coerceAtLeast(2)
+            val steps = random.nextInt(2, budget + 1)
+            when ((profile.calls.ordinal + profile.input.ordinal) % 4) {
+                0 -> {
+                    visitVarInsn(ALOAD, 1)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "toCharArray", "()[C", false)
+                    visitVarInsn(ASTORE, 2)
+                    visitVarInsn(ALOAD, 2)
+                    visitInsn(ARRAYLENGTH)
+                    visitInsn(DUP)
+                    visitIntInsn(BIPUSH, 64)
+                    val lenBounded = Label()
+                    visitJumpInsn(IF_ICMPLE, lenBounded)
+                    visitInsn(POP)
+                    visitIntInsn(BIPUSH, 64)
+                    visitLabel(lenBounded)
+                    visitVarInsn(ISTORE, 3)
+                    val doneLoop = Label()
+                    visitVarInsn(ILOAD, 3)
+                    visitJumpInsn(IFLE, doneLoop)
+                    repeat(steps) { round ->
+                        val loop = Label()
+                        val endRound = Label()
+                        visitInsn(ICONST_0)
+                        visitVarInsn(ISTORE, 4)
+                        visitLabel(loop)
+                        visitVarInsn(ILOAD, 4)
+                        visitVarInsn(ILOAD, 3)
+                        visitJumpInsn(IF_ICMPGE, endRound)
+                        visitVarInsn(ALOAD, 2)
+                        visitVarInsn(ILOAD, 4)
+                        visitInsn(CALOAD)
+                        visitVarInsn(ISTORE, 5)
+                        val skipLower = Label()
+                        visitVarInsn(ILOAD, 5)
+                        visitIntInsn(BIPUSH, 'a'.code)
+                        visitJumpInsn(IF_ICMPLT, skipLower)
+                        visitVarInsn(ILOAD, 5)
+                        visitIntInsn(BIPUSH, 'z'.code)
+                        visitJumpInsn(IF_ICMPGT, skipLower)
+                        visitIincInsn(5, -32 + (round and 1) * 32)
+                        visitLabel(skipLower)
+                        visitVarInsn(ALOAD, 2)
+                        visitVarInsn(ILOAD, 4)
+                        visitVarInsn(ILOAD, 5)
+                        visitInsn(I2C)
+                        visitInsn(CASTORE)
+                        visitIincInsn(4, 1)
+                        visitJumpInsn(GOTO, loop)
+                        visitLabel(endRound)
+                    }
+                    visitLabel(doneLoop)
+                    visitTypeInsn(NEW, "java/lang/String")
+                    visitInsn(DUP)
+                    visitVarInsn(ALOAD, 2)
+                    visitInsn(ICONST_0)
+                    visitVarInsn(ILOAD, 3)
+                    visitMethodInsn(INVOKESPECIAL, "java/lang/String", "<init>", "([CII)V", false)
+                }
+                1 -> {
+                    visitTypeInsn(NEW, "java/lang/StringBuffer")
+                    visitInsn(DUP)
+                    visitVarInsn(ALOAD, 1)
+                    visitMethodInsn(INVOKESPECIAL, "java/lang/StringBuffer", "<init>", "(Ljava/lang/CharSequence;)V", false)
+                    visitVarInsn(ASTORE, 2)
+                    val lenOk = Label()
+                    visitVarInsn(ALOAD, 2)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/StringBuffer", "length", "()I", false)
+                    visitIntInsn(BIPUSH, 64)
+                    visitJumpInsn(IF_ICMPLE, lenOk)
+                    visitVarInsn(ALOAD, 2)
+                    visitIntInsn(BIPUSH, 64)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/StringBuffer", "setLength", "(I)V", false)
+                    visitLabel(lenOk)
+                    repeat(steps) {
+                        when (random.nextInt(3)) {
+                            0 -> {
+                                visitVarInsn(ALOAD, 2)
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/StringBuffer", "reverse", "()Ljava/lang/StringBuffer;", false)
+                                visitInsn(POP)
+                            }
+                            1 -> {
+                                val skipAppend = Label()
+                                visitVarInsn(ALOAD, 2)
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/StringBuffer", "length", "()I", false)
+                                visitIntInsn(BIPUSH, 64)
+                                visitJumpInsn(IF_ICMPGE, skipAppend)
+                                visitVarInsn(ALOAD, 2)
+                                visitIntInsn(BIPUSH, listOf('a', '_', 'x', '0').random(random).code)
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/StringBuffer", "append", "(C)Ljava/lang/StringBuffer;", false)
+                                visitInsn(POP)
+                                visitLabel(skipAppend)
+                            }
+                            else -> {
+                                val skipDel = Label()
+                                visitVarInsn(ALOAD, 2)
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/StringBuffer", "length", "()I", false)
+                                visitInsn(ICONST_1)
+                                visitJumpInsn(IF_ICMPLE, skipDel)
+                                visitVarInsn(ALOAD, 2)
+                                visitInsn(ICONST_0)
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/StringBuffer", "deleteCharAt", "(I)Ljava/lang/StringBuffer;", false)
+                                visitInsn(POP)
+                                visitLabel(skipDel)
+                            }
+                        }
+                    }
+                    visitVarInsn(ALOAD, 2)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/StringBuffer", "toString", "()Ljava/lang/String;", false)
+                }
+                2 -> {
+                    val bounded = Label()
+                    visitVarInsn(ALOAD, 1)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+                    visitIntInsn(BIPUSH, 64)
+                    visitJumpInsn(IF_ICMPLE, bounded)
+                    visitVarInsn(ALOAD, 1)
+                    visitInsn(ICONST_0)
+                    visitIntInsn(BIPUSH, 64)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "substring", "(II)Ljava/lang/String;", false)
+                    visitVarInsn(ASTORE, 1)
+                    visitLabel(bounded)
+                    repeat(steps) {
+                        when (random.nextInt(4)) {
+                            0 -> {
+                                visitVarInsn(ALOAD, 1)
+                                visitFieldInsn(GETSTATIC, "java/util/Locale", "ROOT", "Ljava/util/Locale;")
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "toLowerCase", "(Ljava/util/Locale;)Ljava/lang/String;", false)
+                                visitVarInsn(ASTORE, 1)
+                            }
+                            1 -> {
+                                visitVarInsn(ALOAD, 1)
+                                visitFieldInsn(GETSTATIC, "java/util/Locale", "ROOT", "Ljava/util/Locale;")
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "toUpperCase", "(Ljava/util/Locale;)Ljava/lang/String;", false)
+                                visitVarInsn(ASTORE, 1)
+                            }
+                            2 -> {
+                                visitVarInsn(ALOAD, 1)
+                                trimText()
+                                visitVarInsn(ASTORE, 1)
+                            }
+                            else -> {
+                                val skipConcat = Label()
+                                visitVarInsn(ALOAD, 1)
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+                                visitIntInsn(BIPUSH, 60)
+                                visitJumpInsn(IF_ICMPGE, skipConcat)
+                                visitVarInsn(ALOAD, 1)
+                                visitLdcInsn("-${random.nextInt(10)}")
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "concat", "(Ljava/lang/String;)Ljava/lang/String;", false)
+                                visitVarInsn(ASTORE, 1)
+                                visitLabel(skipConcat)
+                            }
+                        }
+                    }
+                    visitVarInsn(ALOAD, 1)
+                }
+                else -> {
+                    visitVarInsn(ALOAD, 1)
+                    visitMethodInsn(INVOKESTATIC, "java/nio/CharBuffer", "wrap", "(Ljava/lang/CharSequence;)Ljava/nio/CharBuffer;", false)
+                    visitVarInsn(ASTORE, 2)
+                    val lenOk = Label()
+                    visitVarInsn(ALOAD, 2)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/nio/CharBuffer", "length", "()I", false)
+                    visitIntInsn(BIPUSH, 64)
+                    visitJumpInsn(IF_ICMPLE, lenOk)
+                    visitVarInsn(ALOAD, 2)
+                    visitInsn(ICONST_0)
+                    visitIntInsn(BIPUSH, 64)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/nio/CharBuffer", "subSequence", "(II)Ljava/nio/CharBuffer;", false)
+                    visitVarInsn(ASTORE, 2)
+                    visitLabel(lenOk)
+                    repeat(steps) { step ->
+                        val emptySkip = Label()
+                        visitVarInsn(ALOAD, 2)
+                        visitMethodInsn(INVOKEVIRTUAL, "java/nio/CharBuffer", "length", "()I", false)
+                        visitInsn(DUP)
+                        visitVarInsn(ISTORE, 3)
+                        visitJumpInsn(IFLE, emptySkip)
+                        visitVarInsn(ALOAD, 2)
+                        visitInsn(ICONST_0)
+                        visitMethodInsn(INVOKEVIRTUAL, "java/nio/CharBuffer", "charAt", "(I)C", false)
+                        visitMethodInsn(INVOKESTATIC, "java/lang/Character", if (step % 2 == 0) "toUpperCase" else "toLowerCase", "(C)C", false)
+                        visitInsn(ICONST_1)
+                        visitInsn(IAND)
+                        visitVarInsn(ILOAD, 3)
+                        visitInsn(ICONST_1)
+                        val keepHead = Label()
+                        visitJumpInsn(IF_ICMPLE, keepHead)
+                        visitInsn(DUP)
+                        visitInsn(POP)
+                        visitVarInsn(ALOAD, 2)
+                        visitInsn(SWAP)
+                        visitVarInsn(ILOAD, 3)
+                        visitMethodInsn(INVOKEVIRTUAL, "java/nio/CharBuffer", "subSequence", "(II)Ljava/nio/CharBuffer;", false)
+                        visitVarInsn(ASTORE, 2)
+                        val afterSlice = Label()
+                        visitJumpInsn(GOTO, afterSlice)
+                        visitLabel(keepHead)
+                        visitInsn(POP)
+                        visitLabel(afterSlice)
+                        visitLabel(emptySkip)
+                    }
+                    visitVarInsn(ALOAD, 2)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/nio/CharBuffer", "toString", "()Ljava/lang/String;", false)
+                }
+            }
             visitInsn(ARETURN)
         }
     }
@@ -1337,6 +1668,11 @@ internal object JunkCodeComposer {
     }
 
     private fun booleanMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        val baseProfile = policy.profile?.takeIf { it.usesProfiledBaseApis }
+        if (baseProfile != null) {
+            profiledBooleanMethod(writer, name, random, baseProfile)
+            return
+        }
         writer.method(ACC_PUBLIC, name, "(Ljava/lang/String;)Z") {
             val accepted = Label()
             val rejected = Label()
@@ -1471,7 +1807,245 @@ internal object JunkCodeComposer {
         }
     }
 
+    private fun MethodVisitor.emitIsAsciiAlnum(charSlot: Int) {
+        val pass = Label()
+        val checkUpper = Label()
+        val checkLower = Label()
+        val fail = Label()
+        val done = Label()
+        visitVarInsn(ILOAD, charSlot)
+        visitIntInsn(BIPUSH, '0'.code)
+        visitJumpInsn(IF_ICMPLT, checkUpper)
+        visitVarInsn(ILOAD, charSlot)
+        visitIntInsn(BIPUSH, '9'.code)
+        visitJumpInsn(IF_ICMPLE, pass)
+        visitLabel(checkUpper)
+        visitVarInsn(ILOAD, charSlot)
+        visitIntInsn(BIPUSH, 'A'.code)
+        visitJumpInsn(IF_ICMPLT, checkLower)
+        visitVarInsn(ILOAD, charSlot)
+        visitIntInsn(BIPUSH, 'Z'.code)
+        visitJumpInsn(IF_ICMPLE, pass)
+        visitLabel(checkLower)
+        visitVarInsn(ILOAD, charSlot)
+        visitIntInsn(BIPUSH, 'a'.code)
+        visitJumpInsn(IF_ICMPLT, fail)
+        visitVarInsn(ILOAD, charSlot)
+        visitIntInsn(BIPUSH, 'z'.code)
+        visitJumpInsn(IF_ICMPLE, pass)
+        visitLabel(fail)
+        visitInsn(ICONST_0)
+        visitJumpInsn(GOTO, done)
+        visitLabel(pass)
+        visitInsn(ICONST_1)
+        visitLabel(done)
+    }
+
+    private fun profiledBooleanMethod(
+        writer: ClassWriter,
+        name: String,
+        random: Random,
+        profile: JunkGenerationProfile,
+    ) {
+        writer.method(ACC_PUBLIC, name, "(Ljava/lang/String;)Z") {
+            val accepted = Label()
+            val rejected = Label()
+            visitVarInsn(ALOAD, 1)
+            visitJumpInsn(IFNULL, rejected)
+            visitInsn(ICONST_0)
+            emitProfileIntIdentityStamp(profile)
+            visitInsn(POP)
+            val style = (profile.program.ordinal + profile.state.ordinal) % 4
+            val allRequired = random.nextBoolean()
+            val checks = random.nextInt(3, 8)
+            when (style) {
+                0 -> {
+                    visitVarInsn(ALOAD, 1)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "toCharArray", "()[C", false)
+                    visitVarInsn(ASTORE, 2)
+                    visitVarInsn(ALOAD, 2)
+                    visitInsn(ARRAYLENGTH)
+                    visitVarInsn(ISTORE, 3)
+                    visitVarInsn(ILOAD, 3)
+                    visitJumpInsn(IFEQ, rejected)
+                    visitVarInsn(ILOAD, 3)
+                    visitIntInsn(SIPUSH, 256)
+                    visitJumpInsn(IF_ICMPGT, rejected)
+                    repeat(checks) { idx ->
+                        when (idx % 3) {
+                            0 -> {
+                                visitVarInsn(ALOAD, 2)
+                                if (idx == 0) visitInsn(ICONST_0) else {
+                                    visitVarInsn(ILOAD, 3)
+                                    visitInsn(ICONST_1)
+                                    visitInsn(ISUB)
+                                }
+                                visitInsn(CALOAD)
+                                visitVarInsn(ISTORE, 4)
+                                emitIsAsciiAlnum(4)
+                            }
+                            1 -> {
+                                visitVarInsn(ALOAD, 2)
+                                visitVarInsn(ILOAD, 3)
+                                visitInsn(ICONST_2)
+                                visitInsn(IDIV)
+                                visitInsn(CALOAD)
+                                visitVarInsn(ISTORE, 4)
+                                val pass = Label()
+                                val done = Label()
+                                visitVarInsn(ILOAD, 4)
+                                visitIntInsn(BIPUSH, ' '.code)
+                                visitJumpInsn(IF_ICMPGT, pass)
+                                visitInsn(ICONST_0)
+                                visitJumpInsn(GOTO, done)
+                                visitLabel(pass)
+                                visitInsn(ICONST_1)
+                                visitLabel(done)
+                            }
+                            else -> {
+                                visitVarInsn(ILOAD, 3)
+                                visitIntInsn(BIPUSH, random.nextInt(1, 32))
+                                val pass = Label()
+                                val done = Label()
+                                visitJumpInsn(IF_ICMPGE, pass)
+                                visitInsn(ICONST_0)
+                                visitJumpInsn(GOTO, done)
+                                visitLabel(pass)
+                                visitInsn(ICONST_1)
+                                visitLabel(done)
+                            }
+                        }
+                        visitJumpInsn(if (allRequired) IFEQ else IFNE, if (allRequired) rejected else accepted)
+                    }
+                }
+                1 -> {
+                    visitVarInsn(ALOAD, 1)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+                    visitVarInsn(ISTORE, 2)
+                    visitVarInsn(ILOAD, 2)
+                    visitJumpInsn(IFEQ, rejected)
+                    visitVarInsn(ILOAD, 2)
+                    visitIntInsn(SIPUSH, 256)
+                    visitJumpInsn(IF_ICMPGT, rejected)
+                    repeat(checks) { idx ->
+                        visitVarInsn(ALOAD, 1)
+                        if (idx % 2 == 0) visitInsn(ICONST_0) else {
+                            visitVarInsn(ILOAD, 2)
+                            visitInsn(ICONST_2)
+                            visitInsn(IDIV)
+                        }
+                        visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "codePointAt", "(I)I", false)
+                        when (random.nextInt(4)) {
+                            0 -> visitMethodInsn(INVOKESTATIC, "java/lang/Character", "isDefined", "(I)Z", false)
+                            1 -> visitMethodInsn(INVOKESTATIC, "java/lang/Character", "isAlphabetic", "(I)Z", false)
+                            2 -> visitMethodInsn(INVOKESTATIC, "java/lang/Character", "isJavaIdentifierPart", "(I)Z", false)
+                            else -> {
+                                visitMethodInsn(INVOKESTATIC, "java/lang/Character", "getType", "(I)I", false)
+                                visitInsn(ICONST_1)
+                                visitInsn(IAND)
+                            }
+                        }
+                        visitJumpInsn(if (allRequired) IFEQ else IFNE, if (allRequired) rejected else accepted)
+                    }
+                }
+                2 -> {
+                    visitVarInsn(ALOAD, 1)
+                    visitLdcInsn("")
+                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "compareToIgnoreCase", "(Ljava/lang/String;)I", false)
+                    visitJumpInsn(IFEQ, rejected)
+                    repeat(checks) {
+                        when (random.nextInt(4)) {
+                            0 -> {
+                                visitVarInsn(ALOAD, 1)
+                                visitIntInsn(BIPUSH, listOf('a', 'e', '_', '0', ' ').random(random).code)
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "lastIndexOf", "(I)I", false)
+                                val pass = Label()
+                                val done = Label()
+                                visitJumpInsn(IFGE, pass)
+                                visitInsn(ICONST_0)
+                                visitJumpInsn(GOTO, done)
+                                visitLabel(pass)
+                                visitInsn(ICONST_1)
+                                visitLabel(done)
+                            }
+                            1 -> {
+                                visitVarInsn(ALOAD, 1)
+                                visitLdcInsn(listOf("a", "_", "0", "e").random(random))
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "contains", "(Ljava/lang/CharSequence;)Z", false)
+                            }
+                            2 -> {
+                                visitVarInsn(ALOAD, 1)
+                                visitInsn(ICONST_0)
+                                visitLdcInsn(listOf("a", "x", "ab", "0").random(random))
+                                visitInsn(ICONST_0)
+                                visitInsn(ICONST_1)
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "regionMatches", "(ILjava/lang/String;II)Z", false)
+                            }
+                            else -> {
+                                visitVarInsn(ALOAD, 1)
+                                visitLdcInsn("m")
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "compareToIgnoreCase", "(Ljava/lang/String;)I", false)
+                                val pass = Label()
+                                val done = Label()
+                                visitJumpInsn(IFGE, pass)
+                                visitInsn(ICONST_0)
+                                visitJumpInsn(GOTO, done)
+                                visitLabel(pass)
+                                visitInsn(ICONST_1)
+                                visitLabel(done)
+                            }
+                        }
+                        visitJumpInsn(if (allRequired) IFEQ else IFNE, if (allRequired) rejected else accepted)
+                    }
+                }
+                else -> {
+                    visitVarInsn(ALOAD, 1)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+                    visitVarInsn(ISTORE, 2)
+                    visitVarInsn(ILOAD, 2)
+                    visitJumpInsn(IFEQ, rejected)
+                    visitVarInsn(ILOAD, 2)
+                    visitIntInsn(SIPUSH, 256)
+                    visitJumpInsn(IF_ICMPGT, rejected)
+                    repeat(checks) { idx ->
+                        when (idx % 3) {
+                            0 -> {
+                                visitVarInsn(ALOAD, 1)
+                                visitInsn(ICONST_0)
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "charAt", "(I)C", false)
+                                visitMethodInsn(INVOKESTATIC, "java/lang/Character", if (random.nextBoolean()) "isDigit" else "isUpperCase", "(C)Z", false)
+                            }
+                            1 -> {
+                                visitVarInsn(ALOAD, 1)
+                                visitLdcInsn(listOf("a", "x", "_", "0").random(random))
+                                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", if (random.nextBoolean()) "startsWith" else "endsWith", "(Ljava/lang/String;)Z", false)
+                            }
+                            else -> {
+                                visitVarInsn(ILOAD, 2)
+                                visitInsn(ICONST_1)
+                                visitInsn(IAND)
+                            }
+                        }
+                        visitJumpInsn(if (allRequired) IFEQ else IFNE, if (allRequired) rejected else accepted)
+                    }
+                }
+            }
+            visitJumpInsn(GOTO, if (allRequired) accepted else rejected)
+            visitLabel(accepted)
+            visitInsn(ICONST_1)
+            visitInsn(IRETURN)
+            visitLabel(rejected)
+            visitInsn(ICONST_0)
+            visitInsn(IRETURN)
+        }
+    }
+
     private fun longMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        val baseProfile = policy.profile?.takeIf { it.usesProfiledBaseApis }
+        if (baseProfile != null) {
+            profiledLongMethod(writer, name, random, baseProfile)
+            return
+        }
         writer.method(ACC_PUBLIC, name, "(J)J") {
             policy.profile?.takeIf { it.usesProfiledLongAndPredicateMethods }?.let { profile ->
                 prepareLongInput(profile)
@@ -1548,6 +2122,153 @@ internal object JunkCodeComposer {
                         visitVarInsn(LLOAD, 1)
                         visitInsn(LADD)
                         visitVarInsn(LSTORE, 1)
+                    }
+                }
+            }
+            visitVarInsn(LLOAD, 1)
+            visitInsn(LRETURN)
+        }
+    }
+
+    private fun profiledLongMethod(
+        writer: ClassWriter,
+        name: String,
+        random: Random,
+        profile: JunkGenerationProfile,
+    ) {
+        writer.method(ACC_PUBLIC, name, "(J)J") {
+            visitInsn(ICONST_0)
+            emitProfileIntIdentityStamp(profile)
+            visitInsn(POP)
+            val style = (profile.roles.ordinal + profile.calls.ordinal) % 4
+            repeat(random.nextInt(4, 9)) {
+                when (style) {
+                    0 -> when (random.nextInt(4)) {
+                        0 -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitLdcInsn(random.nextLong(3, 4096))
+                            visitInsn(listOf(LADD, LSUB, LMUL, LXOR).random(random))
+                            visitVarInsn(LSTORE, 1)
+                        }
+                        1 -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitVarInsn(LLOAD, 1)
+                            visitIntInsn(BIPUSH, random.nextInt(1, 24))
+                            visitInsn(if (random.nextBoolean()) LUSHR else LSHL)
+                            visitInsn(LXOR)
+                            visitVarInsn(LSTORE, 1)
+                        }
+                        2 -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitLdcInsn(random.nextLong(2, 512))
+                            visitInsn(LREM)
+                            visitVarInsn(LLOAD, 1)
+                            visitInsn(LXOR)
+                            visitVarInsn(LSTORE, 1)
+                        }
+                        else -> {
+                            val keep = Label()
+                            visitVarInsn(LLOAD, 1)
+                            visitInsn(LCONST_0)
+                            visitInsn(LCMP)
+                            visitJumpInsn(IFGE, keep)
+                            visitVarInsn(LLOAD, 1)
+                            visitInsn(LNEG)
+                            visitVarInsn(LSTORE, 1)
+                            visitLabel(keep)
+                        }
+                    }
+                    1 -> when (random.nextInt(4)) {
+                        0 -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "reverse", "(J)J", false)
+                            visitVarInsn(LSTORE, 1)
+                        }
+                        1 -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "reverseBytes", "(J)J", false)
+                            visitVarInsn(LLOAD, 1)
+                            visitInsn(LXOR)
+                            visitVarInsn(LSTORE, 1)
+                        }
+                        2 -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "highestOneBit", "(J)J", false)
+                            visitVarInsn(LLOAD, 1)
+                            visitInsn(LADD)
+                            visitVarInsn(LSTORE, 1)
+                        }
+                        else -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "signum", "(J)I", false)
+                            visitInsn(I2L)
+                            visitVarInsn(LLOAD, 1)
+                            visitInsn(LADD)
+                            visitVarInsn(LSTORE, 1)
+                        }
+                    }
+                    2 -> when (random.nextInt(4)) {
+                        0 -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "numberOfTrailingZeros", "(J)I", false)
+                            visitInsn(I2L)
+                            visitVarInsn(LLOAD, 1)
+                            visitInsn(LADD)
+                            visitVarInsn(LSTORE, 1)
+                        }
+                        1 -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "lowestOneBit", "(J)J", false)
+                            visitVarInsn(LLOAD, 1)
+                            visitInsn(LXOR)
+                            visitVarInsn(LSTORE, 1)
+                        }
+                        2 -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitLdcInsn(random.nextLong(1, 256))
+                            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "compare", "(JJ)I", false)
+                            visitInsn(I2L)
+                            visitVarInsn(LLOAD, 1)
+                            visitInsn(LADD)
+                            visitVarInsn(LSTORE, 1)
+                        }
+                        else -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitMethodInsn(INVOKESTATIC, "java/lang/Math", "abs", "(J)J", false)
+                            visitLdcInsn(7L)
+                            visitInsn(LADD)
+                            visitVarInsn(LSTORE, 1)
+                        }
+                    }
+                    else -> when (random.nextInt(4)) {
+                        0 -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitIntInsn(BIPUSH, random.nextInt(1, 63))
+                            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "rotateLeft", "(JI)J", false)
+                            visitVarInsn(LSTORE, 1)
+                        }
+                        1 -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitIntInsn(BIPUSH, random.nextInt(1, 63))
+                            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "rotateRight", "(JI)J", false)
+                            visitVarInsn(LSTORE, 1)
+                        }
+                        2 -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "bitCount", "(J)I", false)
+                            visitInsn(I2L)
+                            visitVarInsn(LLOAD, 1)
+                            visitInsn(LXOR)
+                            visitVarInsn(LSTORE, 1)
+                        }
+                        else -> {
+                            visitVarInsn(LLOAD, 1)
+                            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "numberOfLeadingZeros", "(J)I", false)
+                            visitInsn(I2L)
+                            visitVarInsn(LLOAD, 1)
+                            visitInsn(LADD)
+                            visitVarInsn(LSTORE, 1)
+                        }
                     }
                 }
             }
@@ -1681,16 +2402,22 @@ internal object JunkCodeComposer {
 
     private fun collectionMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
         val profile = policy.methodBodyProfile
+        val baseApis = profile?.usesProfiledBaseApis == true
         val role = policy.methodRole
         writer.method(ACC_PUBLIC, name, "(Ljava/util/List;)I") {
             val limit = random.nextInt(4, 17)
             val measureStrings = random.nextBoolean()
             val end = Label()
+            if (baseApis) {
+                visitInsn(ICONST_0)
+                emitProfileIntIdentityStamp(profile!!)
+                visitInsn(POP)
+            }
             visitInsn(ICONST_0)
             visitVarInsn(ISTORE, 2)
             visitVarInsn(ALOAD, 1)
             visitJumpInsn(IFNULL, end)
-            visitListPrefix(profile?.listTraversal() ?: ListTraversal.INDEXED, limit, end) { next ->
+            visitListPrefix(profile?.listTraversal() ?: ListTraversal.INDEXED, limit, end, clampWithoutMath = baseApis) { next ->
                 if (role != null) {
                     summarizeListElement(role, measureStrings, next, profile)
                 } else {
@@ -1715,13 +2442,14 @@ internal object JunkCodeComposer {
             // A short reducer draws from the full set of operations to keep the available
             // sequences broad even when two projects share a program.
             AndroidJunkBytecodeInject.composeInt(this, random, 2, 2, 6, minOf(policy.maxMethodOperations, 6),
-                input = profile?.input ?: Input.INTEGER)
+                input = profile?.input ?: Input.INTEGER, apiProfile = policy.profile)
             visitVarInsn(ILOAD, 2)
             visitInsn(IRETURN)
         }
     }
 
     private fun MethodVisitor.summarizeListElement(role: Roles, measureStrings: Boolean, next: Label, profile: JunkGenerationProfile?) {
+        val baseApis = profile?.usesProfiledBaseApis == true
         val program = profile?.takeIf { it.usesProfiledFilters }?.program
         visitVarInsn(ALOAD, 5)
         if (role == Roles.MODELS && !measureStrings) {
@@ -1732,11 +2460,16 @@ internal object JunkCodeComposer {
                 visitVarInsn(ALOAD, 5)
                 visitTypeInsn(INSTANCEOF, "java/lang/String")
                 visitJumpInsn(IFEQ, count)
-                prepareListString(program, next)
+                prepareListString(program, next, profile)
                 if (program == Program.TEXT) {
                     loadListString()
-                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "isEmpty", "()Z", false)
-                    visitJumpInsn(IFNE, next)
+                    if (baseApis) {
+                        visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+                        visitJumpInsn(IFEQ, next)
+                    } else {
+                        visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "isEmpty", "()Z", false)
+                        visitJumpInsn(IFNE, next)
+                    }
                 }
                 visitLabel(count)
             }
@@ -1746,7 +2479,7 @@ internal object JunkCodeComposer {
         // Only strings reach the program's eligibility rules and the length measurements.
         visitTypeInsn(INSTANCEOF, "java/lang/String")
         visitJumpInsn(IFEQ, next)
-        program?.let { prepareListString(it, next) }
+        program?.let { prepareListString(it, next, profile) }
         fun loadLength() {
             loadListString()
             visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
@@ -1768,16 +2501,38 @@ internal object JunkCodeComposer {
             Roles.COLLECTIONS -> {
                 visitVarInsn(ILOAD, 2)
                 loadLength()
-                if (measureStrings) visitMethodInsn(INVOKESTATIC, "java/lang/Math", "max", "(II)I", false)
-                else visitInsn(IADD)
+                if (measureStrings) {
+                    if (baseApis) {
+                        visitVarInsn(ISTORE, 6)
+                        visitInsn(DUP)
+                        visitVarInsn(ILOAD, 6)
+                        val keepCurrent = Label()
+                        visitJumpInsn(IF_ICMPGE, keepCurrent)
+                        visitInsn(POP)
+                        visitVarInsn(ILOAD, 6)
+                        visitLabel(keepCurrent)
+                    } else {
+                        visitMethodInsn(INVOKESTATIC, "java/lang/Math", "max", "(II)I", false)
+                    }
+                } else visitInsn(IADD)
                 visitVarInsn(ISTORE, 2)
             }
             Roles.CONFIGURATION -> {
                 if (measureStrings) {
                     visitVarInsn(ILOAD, 2)
                     loadLength()
-                    visitLdcInsn(32)
-                    visitMethodInsn(INVOKESTATIC, "java/lang/Math", "min", "(II)I", false)
+                    if (baseApis) {
+                        visitInsn(DUP)
+                        visitIntInsn(BIPUSH, 32)
+                        val lenOk = Label()
+                        visitJumpInsn(IF_ICMPLE, lenOk)
+                        visitInsn(POP)
+                        visitIntInsn(BIPUSH, 32)
+                        visitLabel(lenOk)
+                    } else {
+                        visitLdcInsn(32)
+                        visitMethodInsn(INVOKESTATIC, "java/lang/Math", "min", "(II)I", false)
+                    }
                     visitInsn(IADD)
                     visitVarInsn(ISTORE, 2)
                 } else {
@@ -1793,35 +2548,63 @@ internal object JunkCodeComposer {
     /** Return a bounded filtered copy; the input list and its elements are never mutated. */
     private fun selectStrings(writer: ClassWriter, random: Random, policy: JunkGenerationPolicy) {
         val profile = policy.methodBodyProfile
+        val baseApis = profile?.usesProfiledBaseApis == true
         val program = profile?.takeIf { it.usesProfiledFilters }?.program
         val specialized = profile?.takeIf { it.usesRoleAndInputStringSelection }
+        val containerStyle = if (baseApis) (profile!!.input.ordinal + profile.program.ordinal) % 4 else 0
+        val listClass = when (containerStyle) {
+            1 -> "java/util/LinkedList"
+            2 -> "java/util/Vector"
+            3 -> "java/util/Stack"
+            else -> "java/util/ArrayList"
+        }
         writer.method(ACC_PUBLIC, "selectStrings", "(Ljava/util/List;)Ljava/util/List;") {
             val limit = random.nextInt(4, 17)
             val minimumLength = random.nextInt(1, 9)
             val end = Label()
-            visitTypeInsn(NEW, "java/util/ArrayList")
+            if (baseApis) {
+                visitInsn(ICONST_0)
+                emitProfileIntIdentityStamp(profile!!)
+                visitInsn(POP)
+            }
+            visitTypeInsn(NEW, listClass)
             visitInsn(DUP)
-            visitMethodInsn(INVOKESPECIAL, "java/util/ArrayList", "<init>", "()V", false)
+            if (containerStyle == 2) {
+                visitIntInsn(BIPUSH, 8)
+                visitMethodInsn(INVOKESPECIAL, listClass, "<init>", "(I)V", false)
+            } else {
+                visitMethodInsn(INVOKESPECIAL, listClass, "<init>", "()V", false)
+            }
             visitVarInsn(ASTORE, 2)
             visitVarInsn(ALOAD, 1)
             visitJumpInsn(IFNULL, end)
-            visitListPrefix(profile?.listTraversal() ?: ListTraversal.INDEXED, limit, end) { next ->
+            visitListPrefix(profile?.listTraversal() ?: ListTraversal.INDEXED, limit, end, clampWithoutMath = baseApis) { next ->
                 visitVarInsn(ALOAD, 5)
                 visitTypeInsn(INSTANCEOF, "java/lang/String")
                 visitJumpInsn(IFEQ, next)
-                program?.let { prepareListString(it, next) }
+                program?.let { prepareListString(it, next, profile) }
                 if (specialized == null) {
                     loadListString()
                     visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
                     visitLdcInsn(minimumLength)
                     visitJumpInsn(IF_ICMPLT, next)
                 } else {
-                    emitSpecializedStringSelection(specialized, minimumLength, next)
+                    emitSpecializedStringSelection(specialized, minimumLength, next, listClass)
                 }
                 visitVarInsn(ALOAD, 2)
                 visitVarInsn(ALOAD, 5)
-                visitMethodInsn(INVOKEVIRTUAL, "java/util/ArrayList", "add", "(Ljava/lang/Object;)Z", false)
-                visitInsn(POP)
+                when (containerStyle) {
+                    1 -> visitMethodInsn(INVOKEVIRTUAL, listClass, "addLast", "(Ljava/lang/Object;)V", false)
+                    2 -> visitMethodInsn(INVOKEVIRTUAL, listClass, "addElement", "(Ljava/lang/Object;)V", false)
+                    3 -> {
+                        visitMethodInsn(INVOKEVIRTUAL, listClass, "push", "(Ljava/lang/Object;)Ljava/lang/Object;", false)
+                        visitInsn(POP)
+                    }
+                    else -> {
+                        visitMethodInsn(INVOKEVIRTUAL, listClass, "add", "(Ljava/lang/Object;)Z", false)
+                        visitInsn(POP)
+                    }
+                }
             }
             visitLabel(end)
             visitVarInsn(ALOAD, 2)
@@ -1833,7 +2616,9 @@ internal object JunkCodeComposer {
         profile: JunkGenerationProfile,
         minimumLength: Int,
         next: Label,
+        listClass: String = "java/util/ArrayList",
     ) {
+        val baseApis = profile.usesProfiledBaseApis
         when (profile.input) {
             Input.INTEGER -> {
                 loadListString()
@@ -1862,7 +2647,7 @@ internal object JunkCodeComposer {
             }
             Input.TEXT -> {
                 loadListString()
-                trimText()
+                if (!baseApis || (profile.calls.ordinal + profile.input.ordinal) % 4 == 2) trimText()
                 visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
                 visitLdcInsn(minimumLength)
                 visitJumpInsn(IF_ICMPLT, next)
@@ -1877,13 +2662,18 @@ internal object JunkCodeComposer {
                 visitInsn(ICONST_1)
                 visitInsn(ISUB)
                 visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "charAt", "(I)C", false)
-                visitMethodInsn(INVOKESTATIC, "java/lang/Character", "isLetterOrDigit", "(C)Z", false)
+                if (baseApis) {
+                    visitVarInsn(ISTORE, 6)
+                    emitIsAsciiAlnum(6)
+                } else {
+                    visitMethodInsn(INVOKESTATIC, "java/lang/Character", "isLetterOrDigit", "(C)Z", false)
+                }
                 visitJumpInsn(IFEQ, next)
             }
             Roles.COLLECTIONS -> {
                 visitVarInsn(ALOAD, 2)
                 visitVarInsn(ALOAD, 5)
-                visitMethodInsn(INVOKEVIRTUAL, "java/util/ArrayList", "contains", "(Ljava/lang/Object;)Z", false)
+                visitMethodInsn(INVOKEVIRTUAL, listClass, "contains", "(Ljava/lang/Object;)Z", false)
                 visitJumpInsn(IFNE, next)
             }
             Roles.CONFIGURATION -> {
@@ -1901,17 +2691,32 @@ internal object JunkCodeComposer {
     }
 
     /** Apply the program's eligibility and text rules to the current string in slot 5. */
-    private fun MethodVisitor.prepareListString(program: Program, next: Label) {
+    private fun MethodVisitor.prepareListString(
+        program: Program,
+        next: Label,
+        profile: JunkGenerationProfile? = null,
+    ) {
+        val baseApis = profile?.usesProfiledBaseApis == true
         when (program) {
             Program.ARITHMETIC -> Unit
             Program.BRANCHING -> {
                 loadListString()
-                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "isEmpty", "()Z", false)
-                visitJumpInsn(IFNE, next)
+                if (baseApis) {
+                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+                    visitJumpInsn(IFEQ, next)
+                } else {
+                    visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "isEmpty", "()Z", false)
+                    visitJumpInsn(IFNE, next)
+                }
                 loadListString()
                 visitInsn(ICONST_0)
                 visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "charAt", "(I)C", false)
-                visitMethodInsn(INVOKESTATIC, "java/lang/Character", "isLetterOrDigit", "(C)Z", false)
+                if (baseApis) {
+                    visitVarInsn(ISTORE, 6)
+                    emitIsAsciiAlnum(6)
+                } else {
+                    visitMethodInsn(INVOKESTATIC, "java/lang/Character", "isLetterOrDigit", "(C)Z", false)
+                }
                 visitJumpInsn(IFEQ, next)
             }
             Program.ACCUMULATION, Program.TEXT -> {
@@ -1919,7 +2724,7 @@ internal object JunkCodeComposer {
                 visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
                 visitLdcInsn(128)
                 visitJumpInsn(IF_ICMPGT, next)
-                if (program == Program.TEXT) {
+                if (program == Program.TEXT && (!baseApis || (profile!!.calls.ordinal + profile.input.ordinal) % 4 == 2)) {
                     loadListString()
                     trimText()
                     visitVarInsn(ASTORE, 5)
@@ -1931,16 +2736,35 @@ internal object JunkCodeComposer {
     private fun JunkGenerationProfile.listTraversal(): ListTraversal =
         ListTraversal.entries[Math.floorMod(input.ordinal - calls.ordinal, ListTraversal.entries.size)]
 
+    private fun MethodVisitor.clampListLimit(limit: Int, clampWithoutMath: Boolean) {
+        visitLdcInsn(limit)
+        if (clampWithoutMath) {
+            val ok = Label()
+            visitInsn(DUP2)
+            visitJumpInsn(IF_ICMPLE, ok)
+            visitInsn(SWAP)
+            visitLabel(ok)
+            visitInsn(POP)
+        } else {
+            visitMethodInsn(INVOKESTATIC, "java/lang/Math", "min", "(II)I", false)
+        }
+    }
+
     // The caller has checked the list in slot 1. Each element is passed to the body in slot 5.
-    private inline fun MethodVisitor.visitListPrefix(traversal: ListTraversal, limit: Int, end: Label, body: (Label) -> Unit) {
+    private inline fun MethodVisitor.visitListPrefix(
+        traversal: ListTraversal,
+        limit: Int,
+        end: Label,
+        clampWithoutMath: Boolean = false,
+        body: (Label) -> Unit,
+    ) {
         val loop = Label()
         val next = Label()
         when (traversal) {
             ListTraversal.INDEXED, ListTraversal.PAIRED -> {
                 visitVarInsn(ALOAD, 1)
                 visitMethodInsn(INVOKEINTERFACE, "java/util/List", "size", "()I", true)
-                visitLdcInsn(limit)
-                visitMethodInsn(INVOKESTATIC, "java/lang/Math", "min", "(II)I", false)
+                clampListLimit(limit, clampWithoutMath)
                 visitVarInsn(ISTORE, 3)
                 visitInsn(ICONST_0)
                 visitVarInsn(ISTORE, 4)
@@ -1977,8 +2801,7 @@ internal object JunkCodeComposer {
                     // Walk the bounded prefix backwards via ListIterator without indexed reads.
                     visitVarInsn(ALOAD, 1)
                     visitMethodInsn(INVOKEINTERFACE, "java/util/List", "size", "()I", true)
-                    visitLdcInsn(limit)
-                    visitMethodInsn(INVOKESTATIC, "java/lang/Math", "min", "(II)I", false)
+                    clampListLimit(limit, clampWithoutMath)
                     visitVarInsn(ISTORE, 4)
                     visitVarInsn(ILOAD, 4)
                     visitMethodInsn(INVOKEINTERFACE, "java/util/List", "listIterator", "(I)Ljava/util/ListIterator;", true)

@@ -77,6 +77,12 @@ data class JunkGenerationProfile(val id: Int, val generatorVersion: Int = GENERA
     internal val usesOpcodeRegimeExtraMethods = generatorVersion >= 31
     internal val usesProfiledResourceTypes = generatorVersion >= 31
     internal val usesProfiledClassShapes = generatorVersion >= 31
+    internal val usesProfiledBaseApis = generatorVersion >= 32
+    internal val usesExpandedOpcodeRegimes = generatorVersion >= 32
+    internal val usesProfiledResourceMix = generatorVersion >= 32
+    internal val usesProfiledClassNaming = generatorVersion >= 32
+
+    internal fun classNameStem(): String = classStemPrefixes[id / 16] + classStemSuffixes[id % 16]
 
     internal fun snapshot() = linkedMapOf(
         "id" to id,
@@ -91,6 +97,15 @@ data class JunkGenerationProfile(val id: Int, val generatorVersion: Int = GENERA
     companion object {
         const val CAPACITY = 256
         const val GENERATOR_VERSION = CURRENT_JUNK_GENERATOR_VERSION
+
+        private val classStemPrefixes = arrayOf(
+            "Alder", "Beryl", "Cedar", "Delta", "Ember", "Fjord", "Glade", "Haven",
+            "Ivory", "Jasper", "Kestrel", "Lumen", "Maple", "Nexus", "Opal", "Prism",
+        )
+        private val classStemSuffixes = arrayOf(
+            "Arc", "Bridge", "Crest", "Drift", "Edge", "Forge", "Gate", "Harbor",
+            "Index", "Junction", "Keep", "Lane", "Mesh", "Node", "Orbit", "Pulse",
+        )
 
         // GF(4) multiplication table and the 8 dihedral permutations of Z_4 keep every
         // 16-profile orthogonal block balanced across all five dimensions, including state.

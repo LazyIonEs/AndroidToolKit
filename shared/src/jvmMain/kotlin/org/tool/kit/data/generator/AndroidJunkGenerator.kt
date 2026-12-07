@@ -46,14 +46,17 @@ class AndroidJunkGenerator(
                 "Requested worst-case method workload exceeds ${policy.maxMethods}; reduce Activities or the internal method/class ranges"
             }
             require(total * (1 + policy.maxAssociatedClasses) + 5 <= policy.maxClasses) { "Requested worst-case classes exceed ${policy.maxClasses}" }
-            val shared = List(random.nextInt(2, 6)) { "$appPackageName.generated$token.shared.Core$it".replace('.', '/') }
+            val classStem = policy.profile?.takeIf { it.usesProfiledClassNaming }?.classNameStem()
+            val coreNamePrefix = if (classStem != null) "Core$classStem" else "Core"
+            val activityNamePrefix = classStem ?: "A"
+            val shared = List(random.nextInt(2, 6)) { "$appPackageName.generated$token.shared.$coreNamePrefix$it".replace('.', '/') }
             val packages = List(packageCount) { i ->
                 val depth = random.nextInt(1, 4)
                 appPackageName + "." + List(depth) { level -> "p${i.toString(36)}${level}_${random.nextInt(1_000_000).toString(36)}" }.joinToString(".")
             }
             val units = List(total.toInt()) { index ->
                 val pkg = if (index < packageCount.toLong() * activityCountPerPackage) packages[index / activityCountPerPackage] else appPackageName
-                JunkCodeUnit(index, "${pkg.replace('.', '/')}/A${token}_${index.toString(36)}Activity",
+                JunkCodeUnit(index, "${pkg.replace('.', '/')}/$activityNamePrefix${token}_${index.toString(36)}Activity",
                     "${resPrefix}layout_${token}_${index.toString(36)}", policy.seedFor(index, 2), shared)
             }
             val metrics = JunkCodeMetrics()

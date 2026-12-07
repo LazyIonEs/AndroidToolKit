@@ -95,6 +95,69 @@ internal class JunkResourcePool(
     fun populateProfiledValues(unitCount: Int, random: Random) {
         val profile = resourceTypeProfile?.takeIf { it.usesProfiledResourceTypes } ?: return
         if (budget.total <= 0 || groupedStrings == null || groupedStrings.isEmpty()) return
+        fun record(type: String, name: String, xml: String) {
+            extraValueEntries.getOrPut(type) { mutableListOf() } += name
+            extraValueXml += xml
+        }
+        fun emitTypedEntries(typeIdx: Int, count: Int, tag: String, disjointDimens: Boolean) {
+            when (typeIdx) {
+                0 -> repeat(count) { idx ->
+                    val name = "${prefix}cfg_${tag}int_$idx"
+                    record("integer", name, "<integer name=\"$name\">${random.nextInt(1, 10000)}</integer>")
+                }
+                1 -> repeat(count) { idx ->
+                    val name = "${prefix}cfg_${tag}bool_$idx"
+                    record("bool", name, "<bool name=\"$name\">${random.nextBoolean()}</bool>")
+                }
+                2 -> repeat(count) { idx ->
+                    val name = "${prefix}cfg_${tag}frac_$idx"
+                    record("fraction", name, "<fraction name=\"$name\">${random.nextInt(1, 100)}%</fraction>")
+                }
+                3 -> repeat(count) { idx ->
+                    val name = "${prefix}cfg_${tag}dim_$idx"
+                    val dp = if (disjointDimens) 100 + profile.id * 4 + (idx and 3) else random.nextInt(4, 96)
+                    record("dimen", name, "<dimen name=\"$name\">${dp}dp</dimen>")
+                }
+                4 -> repeat(count) { idx ->
+                    val name = "${prefix}cfg_${tag}arr_$idx"
+                    val a = random.nextInt(1, 50)
+                    val b = random.nextInt(51, 100)
+                    record("array", name, "<integer-array name=\"$name\"><item>$a</item><item>$b</item></integer-array>")
+                }
+                5 -> repeat(count) { idx ->
+                    val name = "${prefix}cfg_${tag}clr_$idx"
+                    record("color", name, "<color name=\"$name\">#${"%06X".format(random.nextInt(0x1000000))}</color>")
+                }
+                6 -> repeat(count) { idx ->
+                    val name = "${prefix}cfg_${tag}plu_$idx"
+                    record("plurals", name, "<plurals name=\"$name\"><item quantity=\"one\">1</item><item quantity=\"other\">${random.nextInt(2, 9999)}</item></plurals>")
+                }
+                else -> repeat(count) { idx ->
+                    val name = "${prefix}cfg_${tag}sty_$idx"
+                    record("style", name, "<style name=\"$name\" />")
+                }
+            }
+        }
+        if (profile.usesProfiledResourceMix) {
+            val primaryType = (profile.calls.ordinal * 2 + profile.program.ordinal + profile.roles.ordinal * 3) % 8
+            val scaleTier = (profile.program.ordinal + profile.input.ordinal) % 4
+            val rawCount = when (scaleTier) {
+                0 -> unitCount * 3 / 4
+                1 -> unitCount * 2
+                2 -> unitCount * 7 / 2
+                else -> unitCount * 5
+            }.coerceIn(8, 14000)
+            if (((profile.roles.ordinal + profile.input.ordinal) and 1) == 1) {
+                val primaryCount = (rawCount * 65 / 100).coerceAtLeast(4)
+                val secondaryCount = (rawCount - primaryCount).coerceAtLeast(4)
+                val secondaryType = (primaryType + 1 + (profile.state.ordinal % 3)) % 8
+                emitTypedEntries(primaryType, primaryCount, "p_", disjointDimens = true)
+                emitTypedEntries(secondaryType, secondaryCount, "s_", disjointDimens = true)
+            } else {
+                emitTypedEntries(primaryType, rawCount, "", disjointDimens = true)
+            }
+            return
+        }
         val typeIdx = (profile.calls.ordinal * 4 + profile.program.ordinal) % 6
         val scaleTier = (profile.program.ordinal + profile.roles.ordinal) % 4
         val rawCount = when (scaleTier) {
@@ -103,39 +166,7 @@ internal class JunkResourcePool(
             2 -> (unitCount * 2).coerceAtLeast(16)
             else -> (unitCount * 4).coerceAtLeast(24)
         }
-        val count = rawCount.coerceAtMost(6000)
-        fun record(type: String, name: String, xml: String) {
-            extraValueEntries.getOrPut(type) { mutableListOf() } += name
-            extraValueXml += xml
-        }
-        when (typeIdx) {
-            0 -> repeat(count) { idx ->
-                val name = "${prefix}cfg_int_$idx"
-                record("integer", name, "<integer name=\"$name\">${random.nextInt(1, 10000)}</integer>")
-            }
-            1 -> repeat(count) { idx ->
-                val name = "${prefix}cfg_bool_$idx"
-                record("bool", name, "<bool name=\"$name\">${random.nextBoolean()}</bool>")
-            }
-            2 -> repeat(count) { idx ->
-                val name = "${prefix}cfg_frac_$idx"
-                record("fraction", name, "<fraction name=\"$name\">${random.nextInt(1, 100)}%</fraction>")
-            }
-            3 -> repeat(count) { idx ->
-                val name = "${prefix}cfg_dim_$idx"
-                record("dimen", name, "<dimen name=\"$name\">${random.nextInt(4, 96)}dp</dimen>")
-            }
-            4 -> repeat(count) { idx ->
-                val name = "${prefix}cfg_arr_$idx"
-                val a = random.nextInt(1, 50)
-                val b = random.nextInt(51, 100)
-                record("array", name, "<integer-array name=\"$name\"><item>$a</item><item>$b</item></integer-array>")
-            }
-            else -> repeat(count) { idx ->
-                val name = "${prefix}cfg_clr_$idx"
-                record("color", name, "<color name=\"$name\">#${"%06X".format(random.nextInt(0x1000000))}</color>")
-            }
-        }
+        emitTypedEntries(typeIdx, rawCount.coerceAtMost(6000), "", disjointDimens = false)
     }
 
     /** Flush buffered string and typed value declarations before the workspace is archived. */

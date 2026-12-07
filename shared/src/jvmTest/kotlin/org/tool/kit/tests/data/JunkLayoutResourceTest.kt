@@ -642,6 +642,55 @@ class JunkLayoutResourceTest {
         }
     }
 
+    @Test fun v32DifferentiatesResourceMixAndPreservesXmlValidity() {
+        val observedTypes = mutableSetOf<String>()
+        for (role in JunkGenerationProfile.Roles.entries.take(2)) {
+            for (calls in JunkGenerationProfile.Calls.entries) {
+                for (program in JunkGenerationProfile.Program.entries.take(2)) {
+                    val id = role.ordinal * 64 + calls.ordinal * 4 + program.ordinal
+                    val profile = JunkGenerationProfile(id, 32)
+                    val work = temporary.newFolder("v32-res-$id")
+                    val out = temporary.newFolder("v32-out-$id")
+                    val policy = JunkGenerationPolicy(
+                        seed = 3200L + id,
+                        resources = JunkResourceBudget(newResourceProbability = 1.0),
+                        minAssociatedClasses = 1,
+                        maxAssociatedClasses = 1,
+                        minMethodsPerClass = 8,
+                        maxMethodsPerClass = 12,
+                        enableFragments = false,
+                        profile = profile,
+                    )
+                    val aar = AndroidJunkGenerator(work.path, out.path, "com.fixture.res32_$id", 6, 1, "r32_", policy).startGenerate()
+                    java.util.zip.ZipFile(aar).use { zip ->
+                        val valuesEntries = zip.entries().asSequence().filter { it.name.startsWith("res/values/") }.toList()
+                        assertEquals(1, valuesEntries.size, "Expected single grouped values XML for V32 profile $id")
+                        val xmlText = zip.getInputStream(valuesEntries.single()).bufferedReader().use { it.readText() }
+                        parse(xmlText)
+                        zip.getInputStream(zip.getEntry("R.txt")).bufferedReader().useLines { lines ->
+                            lines.mapNotNull { it.split(' ').getOrNull(1) }.forEach { observedTypes += it }
+                        }
+                    }
+                }
+            }
+        }
+        val expectedMix = setOf("integer", "bool", "fraction", "dimen", "array", "color", "plurals", "style")
+        assertTrue(expectedMix.all { it in observedTypes }, "Missing V32 R.txt types: ${expectedMix - observedTypes} (got $observedTypes)")
+
+        val zeroWork = temporary.newFolder("v32-zero-work")
+        val zeroOut = temporary.newFolder("v32-zero-out")
+        val zeroPolicy = JunkGenerationPolicy(
+            seed = 3299L,
+            resources = JunkResourceBudget(total = 0),
+            enableFragments = false,
+            profile = JunkGenerationProfile(JunkGenerationProfile.Calls.TREE.ordinal * 4, 32),
+        )
+        val zeroAar = AndroidJunkGenerator(zeroWork.path, zeroOut.path, "com.fixture.zero32", 4, 1, "z32_", zeroPolicy).startGenerate()
+        java.util.zip.ZipFile(zeroAar).use { zip ->
+            assertTrue(zip.entries().asSequence().none { it.name.startsWith("res/values/") })
+        }
+    }
+
     private fun parse(xml: String): Element = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
         .newDocumentBuilder().parse(xml.byteInputStream()).documentElement
 

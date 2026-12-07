@@ -80,6 +80,17 @@ internal object JunkLayoutComposer {
                 }
             }
         private val theme = layoutProfile?.takeIf { it.usesPurposeLayoutThemes }?.let(JunkLayoutTheme::forProfile)
+        private val allowRelativeLayout = when {
+            layoutProfile?.usesProfiledResourceMix == true -> when ((layoutProfile.roles.ordinal + layoutProfile.calls.ordinal) % 4) {
+                0 -> false
+                1 -> random.nextInt(4) == 0
+                2 -> random.nextBoolean()
+                else -> true
+            }
+            layoutProfile?.usesProfiledResourceTypes == true ->
+                ((layoutProfile.calls.ordinal + layoutProfile.program.ordinal) and 1) != 0
+            else -> true
+        }
         private val contentWidgets = layoutProfile?.let(::widgetsForProfile).orEmpty()
         private val complexity = listOf("simple", "medium", "complex").random(random)
         private val sampledDepth = when (complexity) {
@@ -101,8 +112,8 @@ internal object JunkLayoutComposer {
                 "Layout limits must allow at least one node, one depth level, and 256 bytes"
             }
             val rootType = when (purpose) {
-                PagePurpose.DETAIL -> if (layoutProfile?.input == Input.TEXT) "RelativeLayout" else "GridLayout"
-                PagePurpose.FORM -> if (layoutProfile?.input == Input.PAIR) "RelativeLayout" else "LinearLayout"
+                PagePurpose.DETAIL -> if (layoutProfile?.input == Input.TEXT && allowRelativeLayout) "RelativeLayout" else "GridLayout"
+                PagePurpose.FORM -> if (layoutProfile?.input == Input.PAIR && allowRelativeLayout) "RelativeLayout" else "LinearLayout"
                 PagePurpose.LIST, PagePurpose.SETTINGS -> if (depthLimit >= 4) "ScrollView" else "LinearLayout"
                 null -> {
                     val rootTypes = if (depthLimit < 3) listOf("LinearLayout", "RelativeLayout", "GridLayout") else containers
@@ -262,9 +273,7 @@ internal object JunkLayoutComposer {
                         else if (random.nextInt(6) == 0) Region.TITLE else purpose.region
                     // A single-child wrapper needs a body which can actually hold the region.
                     val child = if (purpose != null) {
-                        val candidates = if (layoutProfile?.usesProfiledResourceTypes == true &&
-                            ((layoutProfile.calls.ordinal + layoutProfile.program.ordinal) and 1) == 0
-                        ) {
+                        val candidates = if (!allowRelativeLayout) {
                             purpose.sectionTypes.filter { it != "RelativeLayout" }.ifEmpty { listOf("LinearLayout") }
                         } else {
                             purpose.sectionTypes

@@ -7,13 +7,17 @@ import org.objectweb.asm.Opcodes.IADD
 import org.objectweb.asm.Opcodes.IAND
 import org.objectweb.asm.Opcodes.ICONST_0
 import org.objectweb.asm.Opcodes.ICONST_1
+import org.objectweb.asm.Opcodes.IDIV
 import org.objectweb.asm.Opcodes.IFNE
 import org.objectweb.asm.Opcodes.IF_ICMPGE
+import org.objectweb.asm.Opcodes.IF_ICMPLE
 import org.objectweb.asm.Opcodes.ILOAD
 import org.objectweb.asm.Opcodes.IMUL
 import org.objectweb.asm.Opcodes.INVOKESTATIC
 import org.objectweb.asm.Opcodes.INVOKEVIRTUAL
+import org.objectweb.asm.Opcodes.IOR
 import org.objectweb.asm.Opcodes.IREM
+import org.objectweb.asm.Opcodes.ISHL
 import org.objectweb.asm.Opcodes.ISTORE
 import org.objectweb.asm.Opcodes.IUSHR
 import org.objectweb.asm.Opcodes.IXOR
@@ -80,7 +84,10 @@ object AndroidJunkBytecodeInject {
         program: Program? = null,
         input: Input = Input.INTEGER,
         stepProfile: JunkGenerationProfile? = null,
+        apiProfile: JunkGenerationProfile? = null,
     ) {
+        val baseApiStyle = apiProfile?.takeIf { it.usesProfiledBaseApis }
+            ?.let { (it.input.ordinal + it.program.ordinal) % 4 }
         mv.visitVarInsn(ILOAD, inputSlot)
         when (input) {
             Input.INTEGER -> Unit
@@ -175,25 +182,114 @@ object AndroidJunkBytecodeInject {
                     mv.visitVarInsn(ISTORE, slot)
                 }
                 Operation.ROTATE -> {
-                    mv.visitVarInsn(ILOAD, slot)
-                    mv.visitLdcInsn(random.nextInt(1, 31))
-                    mv.visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "rotateLeft", "(II)I", false)
+                    val distance = random.nextInt(1, 31)
+                    when (baseApiStyle) {
+                        0 -> {
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitLdcInsn(distance)
+                            mv.visitInsn(ISHL)
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitLdcInsn(32 - distance)
+                            mv.visitInsn(IUSHR)
+                            mv.visitInsn(IOR)
+                        }
+                        1 -> {
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitLdcInsn(distance)
+                            mv.visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "rotateRight", "(II)I", false)
+                        }
+                        2 -> {
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "reverseBytes", "(I)I", false)
+                        }
+                        else -> {
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitLdcInsn(distance)
+                            mv.visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "rotateLeft", "(II)I", false)
+                        }
+                    }
                     mv.visitVarInsn(ISTORE, slot)
                 }
                 Operation.RANGE_FOLD -> {
-                    mv.visitVarInsn(ILOAD, slot)
-                    mv.visitLdcInsn(random.nextInt(31, 8192))
-                    mv.visitInsn(IAND)
-                    mv.visitLdcInsn(random.nextInt(1, 64))
-                    mv.visitMethodInsn(INVOKESTATIC, "java/lang/Math", if (random.nextBoolean()) "max" else "min", "(II)I", false)
+                    val mask = random.nextInt(31, 8192)
+                    val bound = random.nextInt(1, 64)
+                    val pickMax = random.nextBoolean()
+                    when (baseApiStyle) {
+                        0 -> {
+                            val keep = Label()
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitLdcInsn(mask)
+                            mv.visitInsn(IAND)
+                            mv.visitVarInsn(ISTORE, scratchSlot)
+                            mv.visitVarInsn(ILOAD, scratchSlot)
+                            mv.visitLdcInsn(bound)
+                            mv.visitJumpInsn(if (pickMax) IF_ICMPGE else IF_ICMPLE, keep)
+                            mv.visitLdcInsn(bound)
+                            mv.visitVarInsn(ISTORE, scratchSlot)
+                            mv.visitLabel(keep)
+                            mv.visitVarInsn(ILOAD, scratchSlot)
+                        }
+                        1 -> {
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitLdcInsn(mask)
+                            mv.visitInsn(IAND)
+                            mv.visitLdcInsn(bound)
+                            mv.visitMethodInsn(INVOKESTATIC, "java/lang/StrictMath", if (pickMax) "max" else "min", "(II)I", false)
+                        }
+                        2 -> {
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitLdcInsn(mask)
+                            mv.visitInsn(IAND)
+                            mv.visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "signum", "(I)I", false)
+                            mv.visitLdcInsn(bound)
+                            mv.visitInsn(IADD)
+                        }
+                        else -> {
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitLdcInsn(mask)
+                            mv.visitInsn(IAND)
+                            mv.visitLdcInsn(bound)
+                            mv.visitMethodInsn(INVOKESTATIC, "java/lang/Math", if (pickMax) "max" else "min", "(II)I", false)
+                        }
+                    }
                     mv.visitVarInsn(ISTORE, slot)
                 }
                 Operation.DECIMAL_MEASURE -> {
-                    mv.visitVarInsn(ILOAD, slot)
-                    mv.visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "toString", "(I)Ljava/lang/String;", false)
-                    mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
-                    mv.visitVarInsn(ILOAD, slot)
-                    mv.visitInsn(IADD)
+                    when (baseApiStyle) {
+                        0 -> {
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitLdcInsn(10)
+                            mv.visitInsn(IREM)
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitLdcInsn(10)
+                            mv.visitInsn(IDIV)
+                            mv.visitLdcInsn(10)
+                            mv.visitInsn(IREM)
+                            mv.visitInsn(IADD)
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitInsn(IADD)
+                        }
+                        1 -> {
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "bitCount", "(I)I", false)
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitInsn(IADD)
+                        }
+                        2 -> {
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "numberOfLeadingZeros", "(I)I", false)
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitInsn(IADD)
+                        }
+                        else -> {
+                            val toStrMethod = if (baseApiStyle == 3) "toBinaryString" else "toString"
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitMethodInsn(INVOKESTATIC, "java/lang/Integer", toStrMethod, "(I)Ljava/lang/String;", false)
+                            mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+                            mv.visitVarInsn(ILOAD, slot)
+                            mv.visitInsn(IADD)
+                        }
+                    }
                     mv.visitVarInsn(ISTORE, slot)
                 }
                 Operation.SHARED_HELPER -> {

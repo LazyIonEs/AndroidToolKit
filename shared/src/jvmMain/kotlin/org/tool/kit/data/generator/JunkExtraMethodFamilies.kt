@@ -3,10 +3,13 @@ package org.tool.kit.data.generator
 import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Label
 import org.objectweb.asm.MethodVisitor
-import org.objectweb.asm.Opcodes.ACONST_NULL
+import org.objectweb.asm.Opcodes.AALOAD
+import org.objectweb.asm.Opcodes.AASTORE
 import org.objectweb.asm.Opcodes.ACC_PUBLIC
+import org.objectweb.asm.Opcodes.ACONST_NULL
 import org.objectweb.asm.Opcodes.ALOAD
 import org.objectweb.asm.Opcodes.ANEWARRAY
+import org.objectweb.asm.Opcodes.ARRAYLENGTH
 import org.objectweb.asm.Opcodes.ASTORE
 import org.objectweb.asm.Opcodes.BALOAD
 import org.objectweb.asm.Opcodes.BASTORE
@@ -78,13 +81,16 @@ import org.objectweb.asm.Opcodes.IFLT
 import org.objectweb.asm.Opcodes.IFNE
 import org.objectweb.asm.Opcodes.IFNONNULL
 import org.objectweb.asm.Opcodes.IFNULL
+import org.objectweb.asm.Opcodes.IF_ICMPEQ
 import org.objectweb.asm.Opcodes.IF_ICMPGE
+import org.objectweb.asm.Opcodes.IF_ICMPGT
 import org.objectweb.asm.Opcodes.IF_ICMPLE
 import org.objectweb.asm.Opcodes.IF_ICMPLT
 import org.objectweb.asm.Opcodes.IF_ICMPNE
 import org.objectweb.asm.Opcodes.ILOAD
 import org.objectweb.asm.Opcodes.IMUL
 import org.objectweb.asm.Opcodes.INEG
+import org.objectweb.asm.Opcodes.INSTANCEOF
 import org.objectweb.asm.Opcodes.INVOKEINTERFACE
 import org.objectweb.asm.Opcodes.INVOKESPECIAL
 import org.objectweb.asm.Opcodes.INVOKESTATIC
@@ -127,6 +133,7 @@ import org.objectweb.asm.Opcodes.POP2
 import org.objectweb.asm.Opcodes.SALOAD
 import org.objectweb.asm.Opcodes.SASTORE
 import org.objectweb.asm.Opcodes.SIPUSH
+import org.objectweb.asm.Opcodes.SWAP
 import org.objectweb.asm.Opcodes.TABLESWITCH
 import org.objectweb.asm.Opcodes.T_BOOLEAN
 import org.objectweb.asm.Opcodes.T_BYTE
@@ -151,6 +158,7 @@ internal object JunkExtraMethodFamilies {
     internal const val NEW_FAMILY_COUNT = 16
     internal const val TOTAL_KIND_COUNT = CLASSIC_KIND_COUNT + NEW_FAMILY_COUNT
     internal const val V31_TOTAL_KIND_COUNT = 36
+    internal const val V32_TOTAL_KIND_COUNT = 52
 
     private val descriptors = arrayOf(
         "(DD)D",                       // 7: F0 StrictMath / Double
@@ -174,14 +182,30 @@ internal object JunkExtraMethodFamilies {
         "(IZ)I",                       // 25: R2 AtomicBoolean + branch loop
         "(IIZ)I",                      // 26: R3 ShortBuffer + idiv/irem loop
         "(SS)I",                       // 27: R4 Byte / boolean[] + i2s/i2b/switch
-        "(BB)I",                       // 28: R5 Properties + pure int ops
-        "(CC)I",                       // 29: R6 CharBuffer + i2c/lookupswitch
+        "(BB)I",                       // 28: R5 Properties + bitwise shift loop
+        "(CC)I",                       // 29: R6 CharBuffer + i2c/narrow loop
         "(DDD)D",                      // 30: R7 DoubleBuffer + pure D* arithmetic
         "(FFF)F",                      // 31: R8 FloatBuffer + pure F* arithmetic
         "(DF)D",                       // 32: R9 StrictMath(sinh/cosh/expm1/log1p/atan2) + D/F
         "([F)F",                       // 33: R10 float[] + StrictMath(float) + FALOAD
         "(JJJ)J",                      // 34: R11 AtomicLong + LongBuffer + pure L* arithmetic
         "(JJI)J",                      // 35: R12 UUID + Random + pure long bit/shift
+        "(IIIZ)I",                     // 36: AtomicIntegerArray + TABLESWITCH/IINC
+        "(IJI)I",                      // 37: AtomicLongArray + bit-shift loop
+        "(IIIB)I",                     // 38: ByteOrder + Integer bits + bit-shift loop
+        "(ICI)I",                      // 39: Character + bit-shift loop
+        "(ISI)I",                      // 40: Short + bit-shift loop
+        "(DDI)D",                      // 41: StrictMath double + pure D* loop
+        "(FFI)F",                      // 42: Math float + pure F* loop
+        "(JZZ)J",                      // 43: Long + pure L* loop
+        "([I[I)I",                     // 44: int[] + Arrays + IALOAD/IASTORE
+        "([ZI)I",                      // 45: boolean[] + Arrays + BALOAD/BASTORE
+        "([Ljava/lang/String;)I",      // 46: String[] + Arrays + AALOAD/AASTORE
+        "([Ljava/lang/Object;)I",      // 47: Object[] + System.arraycopy + Collections
+        "(Ljava/util/Queue;)I",        // 48: Queue + LinkedList + Iterator
+        "(Ljava/lang/Number;)I",       // 49: Number + AtomicReference
+        "(Ljava/lang/CharSequence;)I", // 50: CharSequence + StringWriter
+        "(Ljava/util/Locale;)I",       // 51: Locale + TimeZone
     )
 
     // Four opcode-distinct 7-family regimes for V31 (28 unique families total).
@@ -190,6 +214,44 @@ internal object JunkExtraMethodFamilies {
         intArrayOf(7, 8, 21, 30, 31, 32, 33),   // Regime 1: double / float arithmetic
         intArrayOf(9, 10, 18, 19, 20, 34, 35),  // Regime 2: long / primitive arrays
         intArrayOf(11, 12, 13, 14, 15, 16, 17), // Regime 3: object / collection / zip APIs
+    )
+
+    // Nine orthogonal 5-family opcode regimes for V32 (45 unique families total).
+    internal val v32OpcodeRegimes: Array<IntArray> = arrayOf(
+        intArrayOf(23, 24, 25, 26, 36), // R0: INT_SWITCH_IINC
+        intArrayOf(28, 37, 38, 39, 40), // R1: INT_BIT_SHIFT
+        intArrayOf(7, 14, 21, 30, 41),  // R2: DOUBLE_ARITH
+        intArrayOf(8, 31, 32, 33, 42),  // R3: FLOAT_ARITH
+        intArrayOf(13, 20, 34, 35, 43), // R4: LONG_ARITH
+        intArrayOf(10, 18, 19, 27, 29), // R5: NARROW_CONV_ARRAY
+        intArrayOf(9, 44, 45, 46, 47),  // R6: INT_OBJ_ARRAY
+        intArrayOf(15, 16, 17, 22, 48), // R7: COLLECTION_ITER
+        intArrayOf(11, 12, 49, 50, 51), // R8: BUFFER_UTIL
+    )
+
+    // Sixty-four balanced triples (role*16 + program*4 + calls) across 9 distinct regimes:
+    // Every pair shares <= 1 family and <= 2 regimes (all 64 unordered regime triples are distinct).
+    private val v32RegimeTriples: Array<IntArray> = arrayOf(
+        // role = 0 (MODELS)
+        intArrayOf(21, 10, 16), intArrayOf(36, 14, 27), intArrayOf(26, 8, 19), intArrayOf(25, 47, 50),
+        intArrayOf(13, 18, 12), intArrayOf(30, 17, 49), intArrayOf(24, 37, 20), intArrayOf(41, 13, 9),
+        intArrayOf(39, 43, 22), intArrayOf(23, 15, 51), intArrayOf(42, 46, 11), intArrayOf(34, 42, 48),
+        intArrayOf(31, 35, 29), intArrayOf(33, 28, 45), intArrayOf(7, 38, 12), intArrayOf(32, 17, 40),
+        // role = 1 (RULES)
+        intArrayOf(26, 40, 46), intArrayOf(21, 36, 33), intArrayOf(35, 10, 48), intArrayOf(24, 31, 49),
+        intArrayOf(37, 30, 44), intArrayOf(29, 13, 45), intArrayOf(40, 51, 19), intArrayOf(23, 39, 41),
+        intArrayOf(44, 22, 12), intArrayOf(15, 20, 47), intArrayOf(32, 16, 50), intArrayOf(38, 14, 34),
+        intArrayOf(25, 18, 11), intArrayOf(28, 7, 8), intArrayOf(42, 43, 47), intArrayOf(9, 27, 17),
+        // role = 2 (COLLECTIONS)
+        intArrayOf(25, 38, 42), intArrayOf(43, 36, 12), intArrayOf(35, 30, 11), intArrayOf(28, 9, 49),
+        intArrayOf(14, 18, 46), intArrayOf(14, 31, 15), intArrayOf(34, 27, 24), intArrayOf(41, 33, 50),
+        intArrayOf(8, 44, 16), intArrayOf(21, 24, 47), intArrayOf(23, 45, 17), intArrayOf(37, 13, 10),
+        intArrayOf(50, 19, 22), intArrayOf(8, 20, 51), intArrayOf(39, 29, 32), intArrayOf(26, 7, 48),
+        // role = 3 (CONFIGURATION)
+        intArrayOf(7, 29, 11), intArrayOf(8, 37, 12), intArrayOf(17, 18, 33), intArrayOf(25, 28, 15),
+        intArrayOf(21, 37, 22), intArrayOf(24, 29, 44), intArrayOf(26, 20, 16), intArrayOf(48, 38, 46),
+        intArrayOf(39, 34, 50), intArrayOf(40, 44, 35), intArrayOf(36, 32, 9), intArrayOf(23, 31, 13),
+        intArrayOf(41, 43, 19), intArrayOf(14, 45, 51), intArrayOf(30, 42, 27), intArrayOf(10, 47, 49),
     )
 
     // Sixty-four balanced triples (role*16 + program*4 + calls) across 3 distinct regimes:
@@ -218,16 +280,22 @@ internal object JunkExtraMethodFamilies {
     )
 
     internal fun descriptorFor(kind: Int): String {
-        require(kind in CLASSIC_KIND_COUNT until V31_TOTAL_KIND_COUNT) { "Invalid expanded kind: $kind" }
+        require(kind in CLASSIC_KIND_COUNT until V32_TOTAL_KIND_COUNT) { "Invalid expanded kind: $kind" }
         return descriptors[kind - CLASSIC_KIND_COUNT]
     }
 
     internal fun regimeForKind(kind: Int): Int = opcodeRegimes.indexOfFirst { kind in it }
 
+    internal fun v32RegimeForKind(kind: Int): Int = v32OpcodeRegimes.indexOfFirst { kind in it }
+
     internal fun activeWeights(profile: JunkGenerationProfile): List<Pair<Int, Int>> {
         val r = profile.roles.ordinal
         val i = profile.input.ordinal
         val p = profile.program.ordinal
+        if (profile.usesExpandedOpcodeRegimes) {
+            val row = v32RegimeTriples[r * 16 + p * 4 + profile.calls.ordinal]
+            return listOf(row[0] to 12, row[1] to 10, row[2] to 10)
+        }
         if (profile.usesOpcodeRegimeExtraMethods) {
             val row = v31SteinerTriples[r * 16 + p * 4 + profile.calls.ordinal]
             return listOf(row[0] to 12, row[1] to 10, row[2] to 10)
@@ -291,6 +359,22 @@ internal object JunkExtraMethodFamilies {
             33 -> floatArrayStrictMathMethod(writer, name, random, policy)
             34 -> atomicLongBufferMethod(writer, name, random, policy)
             35 -> uuidRandomLongMethod(writer, name, random, policy)
+            36 -> atomicIntArraySwitchMethod(writer, name, random, policy)
+            37 -> atomicLongArrayShiftMethod(writer, name, random, policy)
+            38 -> byteOrderBitShiftMethod(writer, name, random, policy)
+            39 -> charDigitBitShiftMethod(writer, name, random, policy)
+            40 -> shortReverseBitShiftMethod(writer, name, random, policy)
+            41 -> strictMathRootsDoubleMethod(writer, name, random, policy)
+            42 -> mathCopySignFloatMethod(writer, name, random, policy)
+            43 -> longBitOrderArithmeticMethod(writer, name, random, policy)
+            44 -> twoIntArraysMethod(writer, name, random, policy)
+            45 -> booleanArrayMethod(writer, name, random, policy)
+            46 -> stringArrayMethod(writer, name, random, policy)
+            47 -> objectArrayCopyMethod(writer, name, random, policy)
+            48 -> queueLinkedListMethod(writer, name, random, policy)
+            49 -> numberAtomicRefMethod(writer, name, random, policy)
+            50 -> charSeqStringWriterMethod(writer, name, random, policy)
+            51 -> localeTimeZoneMethod(writer, name, random, policy)
             else -> error("Unsupported expanded method family kind: $kind")
         }
     }
@@ -933,7 +1017,9 @@ internal object JunkExtraMethodFamilies {
                     }
                 }
             }
-            if (policy.profile?.usesOpcodeRegimeExtraMethods == true) {
+            if (policy.profile?.usesExpandedOpcodeRegimes == true) {
+                pureArrayReadLoop(copySlot = 2, accSlot = 5, loadOpcode = BALOAD, storeOpcode = BASTORE, isLongAcc = true, rounds = 10, random = random)
+            } else if (policy.profile?.usesOpcodeRegimeExtraMethods == true) {
                 pureArrayReadLoop(copySlot = 2, accSlot = 5, loadOpcode = BALOAD, storeOpcode = BASTORE, isLongAcc = true, rounds = 6, random = random)
                 pureLongRegimeLoop(5, random, policy, 6)
             }
@@ -1287,6 +1373,11 @@ internal object JunkExtraMethodFamilies {
             }
             visitVarInsn(ALOAD, 5)
             visitMethodInsn(INVOKEVIRTUAL, "java/math/BigInteger", "longValue", "()J", false)
+            if (policy.profile?.usesExpandedOpcodeRegimes == true) {
+                visitVarInsn(LSTORE, 8)
+                pureLongRegimeLoop(8, random, policy, 8)
+                visitVarInsn(LLOAD, 8)
+            }
             policy.profile?.let { emitProfileLongStamp(it) }
             visitInsn(LRETURN)
         }
@@ -1383,6 +1474,12 @@ internal object JunkExtraMethodFamilies {
             visitFieldInsn(GETSTATIC, "java/math/RoundingMode", "HALF_UP", "Ljava/math/RoundingMode;")
             visitMethodInsn(INVOKEVIRTUAL, "java/math/BigDecimal", "setScale", "(ILjava/math/RoundingMode;)Ljava/math/BigDecimal;", false)
             visitMethodInsn(INVOKEVIRTUAL, "java/math/BigDecimal", "doubleValue", "()D", false)
+            if (policy.profile?.usesExpandedOpcodeRegimes == true) {
+                visitVarInsn(DSTORE, 6)
+                pureDoubleRegimeLoop(6, random, policy, 8)
+                clampDoubleSlot(6)
+                visitVarInsn(DLOAD, 6)
+            }
             policy.profile?.let { emitProfileDoubleStamp(it) }
             visitInsn(DRETURN)
         }
@@ -2382,6 +2479,15 @@ internal object JunkExtraMethodFamilies {
         visitLabel(done)
     }
 
+    private fun MethodVisitor.pushSmallInt(value: Int) {
+        when (value) {
+            in -1..5 -> visitInsn(ICONST_0 + value)
+            in Byte.MIN_VALUE..Byte.MAX_VALUE -> visitIntInsn(BIPUSH, value)
+            in Short.MIN_VALUE..Short.MAX_VALUE -> visitIntInsn(SIPUSH, value)
+            else -> visitLdcInsn(value)
+        }
+    }
+
     private fun MethodVisitor.pureIntRegimeLoop(
         accSlot: Int,
         tmpSlot: Int,
@@ -2391,6 +2497,8 @@ internal object JunkExtraMethodFamilies {
         includeDivision: Boolean = false,
         includeSwitch: Boolean = true,
     ) {
+        val noLdc = policy.profile?.usesExpandedOpcodeRegimes == true
+        fun pushInt(v: Int) = if (noLdc) pushSmallInt(v) else visitLdcInsn(v)
         visitVarInsn(ILOAD, accSlot)
         visitIntInsn(BIPUSH, 31)
         visitInsn(IAND)
@@ -2403,7 +2511,7 @@ internal object JunkExtraMethodFamilies {
                 }
                 1 -> {
                     visitVarInsn(ILOAD, accSlot)
-                    visitLdcInsn(step % 5 + 1)
+                    pushInt(step % 5 + 1)
                     visitInsn(if (step % 2 == 0) ISHL else IUSHR)
                     visitVarInsn(ILOAD, tmpSlot)
                     visitInsn(IXOR)
@@ -2486,12 +2594,144 @@ internal object JunkExtraMethodFamilies {
         }
     }
 
+    private fun MethodVisitor.pureBitShiftRegimeLoop(
+        accSlot: Int,
+        tmpSlot: Int,
+        random: Random,
+        policy: JunkGenerationPolicy,
+        maxSteps: Int = 12,
+    ) {
+        visitVarInsn(ILOAD, accSlot)
+        pushSmallInt(31)
+        visitInsn(IAND)
+        visitVarInsn(ISTORE, tmpSlot)
+        repeat(regimeStepCount(random, policy, maxSteps)) { step ->
+            when (random.nextInt(6)) {
+                0 -> {
+                    visitVarInsn(ILOAD, accSlot)
+                    pushSmallInt(step % 5 + 1)
+                    visitInsn(ISHL)
+                    visitVarInsn(ILOAD, tmpSlot)
+                    visitInsn(IXOR)
+                    visitVarInsn(ISTORE, accSlot)
+                }
+                1 -> {
+                    visitVarInsn(ILOAD, accSlot)
+                    pushSmallInt(step % 7 + 1)
+                    visitInsn(IUSHR)
+                    visitVarInsn(ILOAD, tmpSlot)
+                    visitInsn(IOR)
+                    visitVarInsn(ISTORE, accSlot)
+                }
+                2 -> {
+                    visitVarInsn(ILOAD, accSlot)
+                    pushSmallInt(step % 3 + 1)
+                    visitInsn(ISHR)
+                    visitVarInsn(ILOAD, tmpSlot)
+                    visitInsn(IAND)
+                    visitVarInsn(ILOAD, accSlot)
+                    visitInsn(IXOR)
+                    visitVarInsn(ISTORE, accSlot)
+                }
+                3 -> {
+                    visitVarInsn(ILOAD, tmpSlot)
+                    pushSmallInt(0x1F)
+                    visitInsn(IAND)
+                    visitInsn(ICONST_1)
+                    visitInsn(IOR)
+                    visitVarInsn(ILOAD, accSlot)
+                    visitInsn(SWAP)
+                    visitInsn(IREM)
+                    visitVarInsn(ISTORE, tmpSlot)
+                }
+                4 -> {
+                    visitVarInsn(ILOAD, accSlot)
+                    visitInsn(INEG)
+                    pushSmallInt((step * 3 + 5) and 63)
+                    visitInsn(IXOR)
+                    visitVarInsn(ISTORE, accSlot)
+                }
+                else -> {
+                    visitVarInsn(ILOAD, tmpSlot)
+                    pushSmallInt(3)
+                    visitInsn(ISHL)
+                    pushSmallInt(7)
+                    visitInsn(IOR)
+                    visitVarInsn(ISTORE, tmpSlot)
+                }
+            }
+        }
+    }
+
     private fun MethodVisitor.pureDoubleRegimeLoop(
         accSlot: Int,
         random: Random,
         policy: JunkGenerationPolicy,
         rounds: Int = 10,
     ) {
+        if (policy.profile?.usesExpandedOpcodeRegimes == true) {
+            repeat(regimeStepCount(random, policy, rounds)) { step ->
+                when (step % 6) {
+                    0 -> {
+                        visitVarInsn(DLOAD, accSlot)
+                        visitInsn(DCONST_1); visitInsn(DCONST_1); visitInsn(DADD); visitInsn(DCONST_1); visitInsn(DADD)
+                        visitInsn(DDIV)
+                        visitInsn(DCONST_1)
+                        visitInsn(DADD)
+                        visitVarInsn(DSTORE, accSlot)
+                    }
+                    1 -> {
+                        visitVarInsn(DLOAD, accSlot)
+                        visitInsn(DCONST_1); visitInsn(DCONST_1); visitInsn(DADD)
+                        visitInsn(DDIV)
+                        visitInsn(DCONST_1)
+                        visitInsn(DCONST_1); visitInsn(DCONST_1); visitInsn(DADD)
+                        visitInsn(DDIV)
+                        visitInsn(DSUB)
+                        visitVarInsn(DSTORE, accSlot)
+                    }
+                    2 -> {
+                        visitVarInsn(DLOAD, accSlot)
+                        visitInsn(DCONST_1); visitInsn(DCONST_1); visitInsn(DADD); visitInsn(DCONST_1); visitInsn(DADD)
+                        visitInsn(DREM)
+                        visitVarInsn(DSTORE, accSlot)
+                    }
+                    3 -> {
+                        val keep = Label()
+                        visitVarInsn(DLOAD, accSlot)
+                        visitInsn(DCONST_0)
+                        visitInsn(DCMPL)
+                        visitJumpInsn(IFGE, keep)
+                        visitVarInsn(DLOAD, accSlot)
+                        visitInsn(DNEG)
+                        visitVarInsn(DSTORE, accSlot)
+                        visitLabel(keep)
+                    }
+                    4 -> {
+                        visitVarInsn(DLOAD, accSlot)
+                        visitInsn(DCONST_1); visitInsn(DCONST_1); visitInsn(DADD)
+                        visitInsn(DMUL)
+                        visitInsn(DCONST_1)
+                        visitInsn(DSUB)
+                        visitVarInsn(DSTORE, accSlot)
+                    }
+                    else -> {
+                        val branch = Label()
+                        visitVarInsn(DLOAD, accSlot)
+                        pushSmallInt(16)
+                        visitInsn(I2D)
+                        visitInsn(DCMPG)
+                        visitJumpInsn(IFLE, branch)
+                        visitVarInsn(DLOAD, accSlot)
+                        visitInsn(DCONST_1); visitInsn(DCONST_1); visitInsn(DADD); visitInsn(DCONST_1); visitInsn(DADD)
+                        visitInsn(DDIV)
+                        visitVarInsn(DSTORE, accSlot)
+                        visitLabel(branch)
+                    }
+                }
+            }
+            return
+        }
         repeat(regimeStepCount(random, policy, rounds)) { step ->
             when (step % 6) {
                 0 -> {
@@ -2557,6 +2797,69 @@ internal object JunkExtraMethodFamilies {
         policy: JunkGenerationPolicy,
         rounds: Int = 10,
     ) {
+        if (policy.profile?.usesExpandedOpcodeRegimes == true) {
+            repeat(regimeStepCount(random, policy, rounds)) { step ->
+                when (step % 6) {
+                    0 -> {
+                        visitVarInsn(FLOAD, accSlot)
+                        visitInsn(FCONST_1); visitInsn(FCONST_1); visitInsn(FADD); visitInsn(FCONST_1); visitInsn(FADD)
+                        visitInsn(FDIV)
+                        visitInsn(FCONST_1)
+                        visitInsn(FADD)
+                        visitVarInsn(FSTORE, accSlot)
+                    }
+                    1 -> {
+                        visitVarInsn(FLOAD, accSlot)
+                        visitInsn(FCONST_1); visitInsn(FCONST_1); visitInsn(FADD)
+                        visitInsn(FDIV)
+                        visitInsn(FCONST_1)
+                        visitInsn(FCONST_1); visitInsn(FCONST_1); visitInsn(FADD)
+                        visitInsn(FDIV)
+                        visitInsn(FSUB)
+                        visitVarInsn(FSTORE, accSlot)
+                    }
+                    2 -> {
+                        visitVarInsn(FLOAD, accSlot)
+                        visitInsn(FCONST_1); visitInsn(FCONST_1); visitInsn(FADD); visitInsn(FCONST_1); visitInsn(FADD)
+                        visitInsn(FREM)
+                        visitVarInsn(FSTORE, accSlot)
+                    }
+                    3 -> {
+                        val keep = Label()
+                        visitVarInsn(FLOAD, accSlot)
+                        visitInsn(FCONST_0)
+                        visitInsn(FCMPL)
+                        visitJumpInsn(IFGE, keep)
+                        visitVarInsn(FLOAD, accSlot)
+                        visitInsn(FNEG)
+                        visitVarInsn(FSTORE, accSlot)
+                        visitLabel(keep)
+                    }
+                    4 -> {
+                        visitVarInsn(FLOAD, accSlot)
+                        visitInsn(FCONST_1); visitInsn(FCONST_1); visitInsn(FADD)
+                        visitInsn(FMUL)
+                        visitInsn(FCONST_1)
+                        visitInsn(FSUB)
+                        visitVarInsn(FSTORE, accSlot)
+                    }
+                    else -> {
+                        val branch = Label()
+                        visitVarInsn(FLOAD, accSlot)
+                        pushSmallInt(16)
+                        visitInsn(I2F)
+                        visitInsn(FCMPG)
+                        visitJumpInsn(IFLE, branch)
+                        visitVarInsn(FLOAD, accSlot)
+                        visitInsn(FCONST_1); visitInsn(FCONST_1); visitInsn(FADD); visitInsn(FCONST_1); visitInsn(FADD)
+                        visitInsn(FDIV)
+                        visitVarInsn(FSTORE, accSlot)
+                        visitLabel(branch)
+                    }
+                }
+            }
+            return
+        }
         repeat(regimeStepCount(random, policy, rounds)) { step ->
             when (step % 6) {
                 0 -> {
@@ -2622,6 +2925,73 @@ internal object JunkExtraMethodFamilies {
         policy: JunkGenerationPolicy,
         rounds: Int = 10,
     ) {
+        if (policy.profile?.usesExpandedOpcodeRegimes == true) {
+            repeat(regimeStepCount(random, policy, rounds)) { step ->
+                when (random.nextInt(6)) {
+                    0 -> {
+                        visitVarInsn(LLOAD, accSlot)
+                        pushSmallInt(step * 17 + 5)
+                        visitInsn(I2L)
+                        visitInsn(LADD)
+                        visitVarInsn(LSTORE, accSlot)
+                    }
+                    1 -> {
+                        visitVarInsn(LLOAD, accSlot)
+                        pushSmallInt(0xFF)
+                        visitInsn(I2L)
+                        visitInsn(LAND)
+                        pushSmallInt(13)
+                        visitInsn(I2L)
+                        visitInsn(LMUL)
+                        visitVarInsn(LLOAD, accSlot)
+                        visitInsn(LXOR)
+                        visitVarInsn(LSTORE, accSlot)
+                    }
+                    2 -> {
+                        visitVarInsn(LLOAD, accSlot)
+                        visitInsn(ICONST_2)
+                        visitInsn(LSHL)
+                        visitVarInsn(LLOAD, accSlot)
+                        visitInsn(ICONST_3)
+                        visitInsn(LUSHR)
+                        visitInsn(LOR)
+                        visitVarInsn(LSTORE, accSlot)
+                    }
+                    3 -> {
+                        visitVarInsn(LLOAD, accSlot)
+                        visitVarInsn(LLOAD, accSlot)
+                        pushSmallInt(15)
+                        visitInsn(I2L)
+                        visitInsn(LAND)
+                        visitInsn(LCONST_1)
+                        visitInsn(LOR)
+                        visitInsn(LDIV)
+                        visitVarInsn(LSTORE, accSlot)
+                    }
+                    4 -> {
+                        visitVarInsn(LLOAD, accSlot)
+                        pushSmallInt(7)
+                        visitInsn(I2L)
+                        visitInsn(LREM)
+                        visitVarInsn(LLOAD, accSlot)
+                        visitInsn(LSUB)
+                        visitVarInsn(LSTORE, accSlot)
+                    }
+                    else -> {
+                        val keep = Label()
+                        visitVarInsn(LLOAD, accSlot)
+                        visitInsn(LCONST_0)
+                        visitInsn(LCMP)
+                        visitJumpInsn(IFGE, keep)
+                        visitVarInsn(LLOAD, accSlot)
+                        visitInsn(LNEG)
+                        visitVarInsn(LSTORE, accSlot)
+                        visitLabel(keep)
+                    }
+                }
+            }
+            return
+        }
         repeat(regimeStepCount(random, policy, rounds)) { step ->
             when (random.nextInt(6)) {
                 0 -> {
@@ -2915,14 +3285,18 @@ internal object JunkExtraMethodFamilies {
             visitInsn(IXOR)
             visitVarInsn(ISTORE, 4)
 
-            pureIntRegimeLoop(4, 5, random, policy, maxSteps = 12, includeDivision = false, includeSwitch = true)
+            if (policy.profile?.usesExpandedOpcodeRegimes == true) {
+                pureArrayReadLoop(copySlot = 3, accSlot = 4, loadOpcode = BALOAD, storeOpcode = BASTORE, isLongAcc = false, rounds = 10, random = random)
+            } else {
+                pureIntRegimeLoop(4, 5, random, policy, maxSteps = 12, includeDivision = false, includeSwitch = true)
+            }
             visitVarInsn(ILOAD, 4)
             policy.profile?.let { emitProfileIntStamp(it) }
             visitInsn(IRETURN)
         }
     }
 
-    // R5 (kind = 28): (BB)I — Properties + pure bitwise/IINC int loop
+    // R5 (kind = 28): (BB)I — Properties + pure bitwise shift loop
     // Slots: 0=this, 1=a, 2=b, 3=props, 4=acc, 5=tmp
     private fun propertiesBitwiseMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
         writer.method(ACC_PUBLIC, name, descriptorFor(28)) {
@@ -2957,14 +3331,18 @@ internal object JunkExtraMethodFamilies {
             visitInsn(IADD)
             visitVarInsn(ISTORE, 4)
 
-            pureIntRegimeLoop(4, 5, random, policy, maxSteps = 12, includeDivision = true, includeSwitch = false)
+            if (policy.profile?.usesExpandedOpcodeRegimes == true) {
+                pureBitShiftRegimeLoop(4, 5, random, policy, maxSteps = 12)
+            } else {
+                pureIntRegimeLoop(4, 5, random, policy, maxSteps = 12, includeDivision = true, includeSwitch = false)
+            }
             visitVarInsn(ILOAD, 4)
             policy.profile?.let { emitProfileIntStamp(it) }
             visitInsn(IRETURN)
         }
     }
 
-    // R6 (kind = 29): (CC)I — CharBuffer (indexed) + I2C / LOOKUPSWITCH
+    // R5/R6 (kind = 29): (CC)I — CharBuffer (indexed) + I2C / LOOKUPSWITCH
     // Slots: 0=this, 1=a, 2=b, 3=cb, 4=acc, 5=tmp
     private fun charBufferLookupMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
         writer.method(ACC_PUBLIC, name, descriptorFor(29)) {
@@ -2996,7 +3374,26 @@ internal object JunkExtraMethodFamilies {
             visitInsn(POP)
             visitVarInsn(ISTORE, 4)
 
-            pureIntRegimeLoop(4, 5, random, policy, maxSteps = 12, includeDivision = false, includeSwitch = true)
+            if (policy.profile?.usesExpandedOpcodeRegimes == true) {
+                repeat(regimeStepCount(random, policy, 10)) { step ->
+                    val idx = step and 3
+                    visitVarInsn(ALOAD, 3)
+                    pushSmallInt(idx)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/nio/CharBuffer", "get", "(I)C", false)
+                    visitVarInsn(ILOAD, 4)
+                    visitInsn(IXOR)
+                    visitInsn(if (step % 2 == 0) I2C else I2S)
+                    visitVarInsn(ISTORE, 4)
+                    visitVarInsn(ALOAD, 3)
+                    pushSmallInt((idx + 1) and 3)
+                    visitVarInsn(ILOAD, 4)
+                    visitInsn(I2C)
+                    visitMethodInsn(INVOKEVIRTUAL, "java/nio/CharBuffer", "put", "(IC)Ljava/nio/CharBuffer;", false)
+                    visitInsn(POP)
+                }
+            } else {
+                pureIntRegimeLoop(4, 5, random, policy, maxSteps = 12, includeDivision = false, includeSwitch = true)
+            }
             visitVarInsn(ILOAD, 4)
             policy.profile?.let { emitProfileIntStamp(it) }
             visitInsn(IRETURN)
@@ -3327,6 +3724,830 @@ internal object JunkExtraMethodFamilies {
             visitVarInsn(LLOAD, 8)
             policy.profile?.let { emitProfileLongStamp(it) }
             visitInsn(LRETURN)
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // V32 New Families (kinds 36..51)
+    // -------------------------------------------------------------------------
+
+    // R0 (kind = 36): (IIIZ)I — AtomicIntegerArray + pureIntRegimeLoop
+    // Slots: 0=this, 1=a, 2=b, 3=c, 4=flag, 5=arr, 6=acc, 7=tmp
+    private fun atomicIntArraySwitchMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(36)) {
+            visitTypeInsn(NEW, "java/util/concurrent/atomic/AtomicIntegerArray")
+            visitInsn(DUP)
+            pushSmallInt(4)
+            visitMethodInsn(INVOKESPECIAL, "java/util/concurrent/atomic/AtomicIntegerArray", "<init>", "(I)V", false)
+            visitVarInsn(ASTORE, 5)
+
+            visitVarInsn(ALOAD, 5)
+            visitInsn(ICONST_0)
+            visitVarInsn(ILOAD, 1)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicIntegerArray", "set", "(II)V", false)
+            visitVarInsn(ALOAD, 5)
+            visitInsn(ICONST_1)
+            visitVarInsn(ILOAD, 2)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicIntegerArray", "set", "(II)V", false)
+            visitVarInsn(ALOAD, 5)
+            visitInsn(ICONST_0)
+            visitVarInsn(ILOAD, 3)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicIntegerArray", "addAndGet", "(II)I", false)
+            visitVarInsn(ALOAD, 5)
+            visitInsn(ICONST_1)
+            visitVarInsn(ILOAD, 2)
+            visitVarInsn(ILOAD, 3)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicIntegerArray", "compareAndSet", "(III)Z", false)
+            visitInsn(IADD)
+            visitVarInsn(ALOAD, 5)
+            visitInsn(ICONST_1)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicIntegerArray", "get", "(I)I", false)
+            visitInsn(IXOR)
+            visitVarInsn(ALOAD, 5)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicIntegerArray", "length", "()I", false)
+            visitVarInsn(ILOAD, 4)
+            visitInsn(IADD)
+            visitInsn(IADD)
+            visitVarInsn(ISTORE, 6)
+
+            pureIntRegimeLoop(6, 7, random, policy, maxSteps = 12, includeDivision = true, includeSwitch = true)
+            visitVarInsn(ILOAD, 6)
+            policy.profile?.let { emitProfileIntStamp(it) }
+            visitInsn(IRETURN)
+        }
+    }
+
+    // R1 (kind = 37): (IJI)I — AtomicLongArray + pureBitShiftRegimeLoop
+    // Slots: 0=this, 1=a, 2-3=b, 4=c, 5=arr, 6=acc, 7=tmp
+    private fun atomicLongArrayShiftMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(37)) {
+            visitTypeInsn(NEW, "java/util/concurrent/atomic/AtomicLongArray")
+            visitInsn(DUP)
+            pushSmallInt(4)
+            visitMethodInsn(INVOKESPECIAL, "java/util/concurrent/atomic/AtomicLongArray", "<init>", "(I)V", false)
+            visitVarInsn(ASTORE, 5)
+
+            visitVarInsn(ALOAD, 5)
+            visitInsn(ICONST_0)
+            visitVarInsn(LLOAD, 2)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicLongArray", "set", "(IJ)V", false)
+            visitVarInsn(ALOAD, 5)
+            visitInsn(ICONST_0)
+            visitVarInsn(ILOAD, 1)
+            visitInsn(I2L)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicLongArray", "addAndGet", "(IJ)J", false)
+            visitInsn(L2I)
+            visitVarInsn(ALOAD, 5)
+            visitInsn(ICONST_1)
+            visitInsn(LCONST_0)
+            visitVarInsn(LLOAD, 2)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicLongArray", "compareAndSet", "(IJJ)Z", false)
+            visitInsn(IXOR)
+            visitVarInsn(ALOAD, 5)
+            visitInsn(ICONST_0)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicLongArray", "get", "(I)J", false)
+            visitInsn(L2I)
+            visitInsn(IADD)
+            visitVarInsn(ALOAD, 5)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicLongArray", "length", "()I", false)
+            visitVarInsn(ILOAD, 4)
+            visitInsn(IXOR)
+            visitInsn(IADD)
+            visitVarInsn(ISTORE, 6)
+
+            pureBitShiftRegimeLoop(6, 7, random, policy, maxSteps = 12)
+            visitVarInsn(ILOAD, 6)
+            policy.profile?.let { emitProfileIntStamp(it) }
+            visitInsn(IRETURN)
+        }
+    }
+
+    // R1 (kind = 38): (IIIB)I — ByteOrder + Integer bits + pureBitShiftRegimeLoop
+    // Slots: 0=this, 1=a, 2=b, 3=c, 4=d, 5=order, 6=acc, 7=tmp
+    private fun byteOrderBitShiftMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(38)) {
+            visitMethodInsn(INVOKESTATIC, "java/nio/ByteOrder", "nativeOrder", "()Ljava/nio/ByteOrder;", false)
+            visitVarInsn(ASTORE, 5)
+            visitVarInsn(ALOAD, 5)
+            visitFieldInsn(GETSTATIC, "java/nio/ByteOrder", "BIG_ENDIAN", "Ljava/nio/ByteOrder;")
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/Object", "equals", "(Ljava/lang/Object;)Z", false)
+            visitVarInsn(ALOAD, 5)
+            visitFieldInsn(GETSTATIC, "java/nio/ByteOrder", "LITTLE_ENDIAN", "Ljava/nio/ByteOrder;")
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/Object", "equals", "(Ljava/lang/Object;)Z", false)
+            visitInsn(IADD)
+            visitVarInsn(ALOAD, 5)
+            visitMethodInsn(INVOKEVIRTUAL, "java/nio/ByteOrder", "toString", "()Ljava/lang/String;", false)
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+            visitInsn(IADD)
+            visitVarInsn(ILOAD, 1)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "highestOneBit", "(I)I", false)
+            visitInsn(IXOR)
+            visitVarInsn(ILOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "lowestOneBit", "(I)I", false)
+            visitInsn(IADD)
+            visitVarInsn(ILOAD, 3)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "reverse", "(I)I", false)
+            visitInsn(IXOR)
+            visitVarInsn(ILOAD, 4)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "signum", "(I)I", false)
+            visitInsn(IADD)
+            visitVarInsn(ISTORE, 6)
+
+            pureBitShiftRegimeLoop(6, 7, random, policy, maxSteps = 12)
+            visitVarInsn(ILOAD, 6)
+            policy.profile?.let { emitProfileIntStamp(it) }
+            visitInsn(IRETURN)
+        }
+    }
+
+    // R1 (kind = 39): (ICI)I — Character + pureBitShiftRegimeLoop
+    // Slots: 0=this, 1=a, 2=c, 3=radix, 4=acc, 5=tmp
+    private fun charDigitBitShiftMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(39)) {
+            visitVarInsn(ILOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Character", "reverseBytes", "(C)C", false)
+            visitVarInsn(ILOAD, 2)
+            pushSmallInt(16)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Character", "digit", "(CI)I", false)
+            visitInsn(IADD)
+            visitVarInsn(ILOAD, 1)
+            pushSmallInt(15)
+            visitInsn(IAND)
+            pushSmallInt(16)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Character", "forDigit", "(II)C", false)
+            visitInsn(IXOR)
+            visitVarInsn(ILOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Character", "getNumericValue", "(C)I", false)
+            visitInsn(IADD)
+            visitVarInsn(ILOAD, 3)
+            visitInsn(IXOR)
+            visitVarInsn(ISTORE, 4)
+
+            pureBitShiftRegimeLoop(4, 5, random, policy, maxSteps = 12)
+            visitVarInsn(ILOAD, 4)
+            policy.profile?.let { emitProfileIntStamp(it) }
+            visitInsn(IRETURN)
+        }
+    }
+
+    // R1 (kind = 40): (ISI)I — Short + pureBitShiftRegimeLoop
+    // Slots: 0=this, 1=a, 2=s, 3=c, 4=acc, 5=tmp
+    private fun shortReverseBitShiftMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(40)) {
+            visitVarInsn(ILOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Short", "reverseBytes", "(S)S", false)
+            visitVarInsn(ILOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Short", "valueOf", "(S)Ljava/lang/Short;", false)
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/Short", "shortValue", "()S", false)
+            visitInsn(IADD)
+            visitVarInsn(ILOAD, 2)
+            visitVarInsn(ILOAD, 3)
+            visitInsn(I2S)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Short", "compare", "(SS)I", false)
+            visitInsn(IXOR)
+            visitVarInsn(ILOAD, 1)
+            visitInsn(IADD)
+            visitVarInsn(ISTORE, 4)
+
+            pureBitShiftRegimeLoop(4, 5, random, policy, maxSteps = 12)
+            visitVarInsn(ILOAD, 4)
+            policy.profile?.let { emitProfileIntStamp(it) }
+            visitInsn(IRETURN)
+        }
+    }
+
+    // R2 (kind = 41): (DDI)D — StrictMath roots/ulp/signum + pureDoubleRegimeLoop
+    // Slots: 0=this, 1-2=a, 3-4=b, 5=n, 6-7=acc
+    private fun strictMathRootsDoubleMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(41)) {
+            clampDoubleSlot(1)
+            clampDoubleSlot(3)
+            visitVarInsn(DLOAD, 1)
+            visitMethodInsn(INVOKESTATIC, "java/lang/StrictMath", "cbrt", "(D)D", false)
+            visitVarInsn(DLOAD, 1)
+            visitVarInsn(DLOAD, 3)
+            visitMethodInsn(INVOKESTATIC, "java/lang/StrictMath", "hypot", "(DD)D", false)
+            visitInsn(DADD)
+            visitVarInsn(DLOAD, 3)
+            visitMethodInsn(INVOKESTATIC, "java/lang/StrictMath", "rint", "(D)D", false)
+            visitInsn(DSUB)
+            visitVarInsn(DLOAD, 1)
+            visitMethodInsn(INVOKESTATIC, "java/lang/StrictMath", "ulp", "(D)D", false)
+            visitInsn(DADD)
+            visitVarInsn(DLOAD, 3)
+            visitMethodInsn(INVOKESTATIC, "java/lang/StrictMath", "signum", "(D)D", false)
+            visitInsn(DADD)
+            visitVarInsn(ILOAD, 5)
+            pushSmallInt(15)
+            visitInsn(IAND)
+            visitInsn(I2D)
+            visitInsn(DADD)
+            visitVarInsn(DSTORE, 6)
+
+            pureDoubleRegimeLoop(6, random, policy, rounds = 10)
+            clampDoubleSlot(6)
+            visitVarInsn(DLOAD, 6)
+            policy.profile?.let { emitProfileDoubleStamp(it) }
+            visitInsn(DRETURN)
+        }
+    }
+
+    // R3 (kind = 42): (FFI)F — Math copySign/nextAfter/ulp/scalb/signum + pureFloatRegimeLoop
+    // Slots: 0=this, 1=a, 2=b, 3=n, 4=acc
+    private fun mathCopySignFloatMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(42)) {
+            clampFloatSlot(1)
+            clampFloatSlot(2)
+            visitVarInsn(FLOAD, 1)
+            visitVarInsn(FLOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Math", "copySign", "(FF)F", false)
+            visitVarInsn(FLOAD, 1)
+            visitVarInsn(FLOAD, 2)
+            visitInsn(F2D)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Math", "nextAfter", "(FD)F", false)
+            visitInsn(FADD)
+            visitVarInsn(FLOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Math", "ulp", "(F)F", false)
+            visitInsn(FADD)
+            visitVarInsn(FLOAD, 1)
+            visitVarInsn(ILOAD, 3)
+            pushSmallInt(3)
+            visitInsn(IAND)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Math", "scalb", "(FI)F", false)
+            visitInsn(FSUB)
+            visitVarInsn(FLOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Math", "signum", "(F)F", false)
+            visitInsn(FADD)
+            visitVarInsn(FSTORE, 4)
+
+            pureFloatRegimeLoop(4, random, policy, rounds = 10)
+            clampFloatSlot(4)
+            visitVarInsn(FLOAD, 4)
+            policy.profile?.let { emitProfileFloatStamp(it) }
+            visitInsn(FRETURN)
+        }
+    }
+
+    // R4 (kind = 43): (JZZ)J — Long bit order/signum + pureLongRegimeLoop
+    // Slots: 0=this, 1-2=a, 3=f1, 4=f2, 5-6=acc
+    private fun longBitOrderArithmeticMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(43)) {
+            visitVarInsn(LLOAD, 1)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "reverse", "(J)J", false)
+            visitVarInsn(LLOAD, 1)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "reverseBytes", "(J)J", false)
+            visitInsn(LXOR)
+            visitVarInsn(LLOAD, 1)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "highestOneBit", "(J)J", false)
+            visitInsn(LADD)
+            visitVarInsn(LLOAD, 1)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "lowestOneBit", "(J)J", false)
+            visitInsn(LXOR)
+            visitVarInsn(LLOAD, 1)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "signum", "(J)I", false)
+            visitInsn(I2L)
+            visitInsn(LADD)
+            visitVarInsn(LLOAD, 1)
+            visitInsn(LCONST_1)
+            visitMethodInsn(INVOKESTATIC, "java/lang/Long", "compare", "(JJ)I", false)
+            visitVarInsn(ILOAD, 3)
+            visitVarInsn(ILOAD, 4)
+            visitInsn(IADD)
+            visitInsn(IADD)
+            visitInsn(I2L)
+            visitInsn(LADD)
+            visitVarInsn(LSTORE, 5)
+
+            pureLongRegimeLoop(5, random, policy, rounds = 12)
+            visitVarInsn(LLOAD, 5)
+            policy.profile?.let { emitProfileLongStamp(it) }
+            visitInsn(LRETURN)
+        }
+    }
+
+    // R6 (kind = 44): ([I[I)I — two int[] + Arrays + IALOAD/IASTORE
+    // Slots: 0=this, 1=a, 2=b, 3=ca, 4=cb, 5=acc, 6=fillArr
+    private fun twoIntArraysMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(44)) {
+            copyBoundedArray(1, 3, "[I", T_INT, 16) { idx ->
+                pushSmallInt(idx * 7 + 3)
+                visitInsn(IASTORE)
+            }
+            copyBoundedArray(2, 4, "[I", T_INT, 16) { idx ->
+                pushSmallInt(idx * 11 + 5)
+                visitInsn(IASTORE)
+            }
+            visitVarInsn(ALOAD, 3)
+            visitMethodInsn(INVOKESTATIC, "java/util/Arrays", "hashCode", "([I)I", false)
+            visitVarInsn(ALOAD, 3)
+            visitVarInsn(ALOAD, 4)
+            visitMethodInsn(INVOKESTATIC, "java/util/Arrays", "equals", "([I[I)Z", false)
+            visitInsn(IADD)
+            visitVarInsn(ALOAD, 3)
+            visitInsn(ARRAYLENGTH)
+            visitVarInsn(ALOAD, 4)
+            visitInsn(ARRAYLENGTH)
+            visitInsn(IADD)
+            visitInsn(IXOR)
+            visitVarInsn(ISTORE, 5)
+
+            pushSmallInt(4)
+            visitIntInsn(NEWARRAY, T_INT)
+            visitVarInsn(ASTORE, 6)
+            visitVarInsn(ALOAD, 6)
+            visitVarInsn(ILOAD, 5)
+            visitMethodInsn(INVOKESTATIC, "java/util/Arrays", "fill", "([II)V", false)
+
+            repeat(regimeStepCount(random, policy, 10)) { step ->
+                val idx = step and 3
+                val targetSlot = if (step % 2 == 0) 3 else 4
+                visitVarInsn(ALOAD, targetSlot)
+                pushSmallInt(idx)
+                visitInsn(IALOAD)
+                visitVarInsn(ALOAD, 6)
+                pushSmallInt(idx)
+                visitInsn(IALOAD)
+                visitInsn(IXOR)
+                visitVarInsn(ILOAD, 5)
+                visitInsn(IADD)
+                visitVarInsn(ISTORE, 5)
+                visitVarInsn(ALOAD, 6)
+                pushSmallInt((idx + 1) and 3)
+                visitVarInsn(ILOAD, 5)
+                visitInsn(IASTORE)
+            }
+            visitVarInsn(ILOAD, 5)
+            policy.profile?.let { emitProfileIntStamp(it) }
+            visitInsn(IRETURN)
+        }
+    }
+
+    // R6 (kind = 45): ([ZI)I — boolean[] + Arrays + BALOAD/BASTORE
+    // Slots: 0=this, 1=arr, 2=seed, 3=copy, 4=acc, 5=fillArr
+    private fun booleanArrayMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(45)) {
+            copyBoundedArray(1, 3, "[Z", T_BOOLEAN, 16) { idx ->
+                visitInsn(if (idx % 2 == 0) ICONST_1 else ICONST_0)
+                visitInsn(BASTORE)
+            }
+            pushSmallInt(4)
+            visitIntInsn(NEWARRAY, T_BOOLEAN)
+            visitVarInsn(ASTORE, 5)
+            visitVarInsn(ALOAD, 5)
+            visitVarInsn(ILOAD, 2)
+            visitInsn(ICONST_1)
+            visitInsn(IAND)
+            visitMethodInsn(INVOKESTATIC, "java/util/Arrays", "fill", "([ZZ)V", false)
+
+            visitVarInsn(ALOAD, 3)
+            visitMethodInsn(INVOKESTATIC, "java/util/Arrays", "hashCode", "([Z)I", false)
+            visitVarInsn(ALOAD, 3)
+            visitVarInsn(ALOAD, 5)
+            visitMethodInsn(INVOKESTATIC, "java/util/Arrays", "equals", "([Z[Z)Z", false)
+            visitInsn(IADD)
+            visitVarInsn(ALOAD, 3)
+            visitInsn(ARRAYLENGTH)
+            visitInsn(IADD)
+            visitVarInsn(ILOAD, 2)
+            visitInsn(IXOR)
+            visitVarInsn(ISTORE, 4)
+
+            pureArrayReadLoop(copySlot = 3, accSlot = 4, loadOpcode = BALOAD, storeOpcode = BASTORE, isLongAcc = false, rounds = 10, random = random)
+            visitVarInsn(ILOAD, 4)
+            policy.profile?.let { emitProfileIntStamp(it) }
+            visitInsn(IRETURN)
+        }
+    }
+
+    // R6 (kind = 46): ([Ljava/lang/String;)I — String[] + Arrays + AALOAD/AASTORE
+    // Slots: 0=this, 1=arr, 2=local, 3=acc, 4=n
+    private fun stringArrayMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(46)) {
+            pushSmallInt(4)
+            visitTypeInsn(ANEWARRAY, "java/lang/String")
+            visitVarInsn(ASTORE, 2)
+            for (idx in 0..3) {
+                visitVarInsn(ALOAD, 2)
+                pushSmallInt(idx)
+                visitLdcInsn("v$idx")
+                visitInsn(AASTORE)
+            }
+            val skipCopy = Label()
+            visitVarInsn(ALOAD, 1)
+            visitJumpInsn(IFNULL, skipCopy)
+            visitVarInsn(ALOAD, 1)
+            visitInsn(ARRAYLENGTH)
+            visitInsn(DUP)
+            pushSmallInt(4)
+            val lenOk = Label()
+            visitJumpInsn(IF_ICMPLE, lenOk)
+            visitInsn(POP)
+            pushSmallInt(4)
+            visitLabel(lenOk)
+            visitVarInsn(ISTORE, 4)
+            for (idx in 0..3) {
+                val skipElem = Label()
+                visitVarInsn(ILOAD, 4)
+                pushSmallInt(idx)
+                visitJumpInsn(IF_ICMPLE, skipElem)
+                visitVarInsn(ALOAD, 1)
+                pushSmallInt(idx)
+                visitInsn(AALOAD)
+                visitJumpInsn(IFNULL, skipElem)
+                visitVarInsn(ALOAD, 2)
+                pushSmallInt(idx)
+                visitVarInsn(ALOAD, 1)
+                pushSmallInt(idx)
+                visitInsn(AALOAD)
+                visitInsn(AASTORE)
+                visitLabel(skipElem)
+            }
+            visitLabel(skipCopy)
+
+            visitVarInsn(ALOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/util/Arrays", "hashCode", "([Ljava/lang/Object;)I", false)
+            visitVarInsn(ALOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/util/Arrays", "deepHashCode", "([Ljava/lang/Object;)I", false)
+            visitInsn(IXOR)
+            visitVarInsn(ALOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/util/Arrays", "asList", "([Ljava/lang/Object;)Ljava/util/List;", false)
+            visitMethodInsn(INVOKEINTERFACE, "java/util/List", "size", "()I", true)
+            visitInsn(IADD)
+            visitVarInsn(ISTORE, 3)
+
+            repeat(regimeStepCount(random, policy, 8)) { step ->
+                val a = step and 3
+                val b = (step + 1) and 3
+                visitVarInsn(ALOAD, 2)
+                pushSmallInt(a)
+                visitInsn(AALOAD)
+                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "hashCode", "()I", false)
+                visitVarInsn(ILOAD, 3)
+                visitInsn(IXOR)
+                visitVarInsn(ISTORE, 3)
+                visitVarInsn(ALOAD, 2)
+                pushSmallInt(a)
+                visitVarInsn(ALOAD, 2)
+                pushSmallInt(b)
+                visitInsn(AALOAD)
+                visitInsn(AASTORE)
+            }
+            visitVarInsn(ILOAD, 3)
+            policy.profile?.let { emitProfileIntStamp(it) }
+            visitInsn(IRETURN)
+        }
+    }
+
+    // R6 (kind = 47): ([Ljava/lang/Object;)I — Object[] + System.arraycopy + Collections
+    // Slots: 0=this, 1=arr, 2=dest, 3=acc, 4=n
+    private fun objectArrayCopyMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(47)) {
+            pushSmallInt(4)
+            visitTypeInsn(ANEWARRAY, "java/lang/Object")
+            visitVarInsn(ASTORE, 2)
+            for (idx in 0..3) {
+                visitVarInsn(ALOAD, 2)
+                pushSmallInt(idx)
+                pushSmallInt(idx + 11)
+                boxInt()
+                visitInsn(AASTORE)
+            }
+            val skipCopy = Label()
+            visitVarInsn(ALOAD, 1)
+            visitJumpInsn(IFNULL, skipCopy)
+            visitVarInsn(ALOAD, 1)
+            visitInsn(ARRAYLENGTH)
+            visitInsn(DUP)
+            pushSmallInt(4)
+            val lenOk = Label()
+            visitJumpInsn(IF_ICMPLE, lenOk)
+            visitInsn(POP)
+            pushSmallInt(4)
+            visitLabel(lenOk)
+            visitVarInsn(ISTORE, 4)
+            visitVarInsn(ALOAD, 1)
+            visitInsn(ICONST_0)
+            visitVarInsn(ALOAD, 2)
+            visitInsn(ICONST_0)
+            visitVarInsn(ILOAD, 4)
+            visitMethodInsn(INVOKESTATIC, "java/lang/System", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", false)
+            visitLabel(skipCopy)
+
+            visitVarInsn(ALOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/util/Collections", "singletonList", "(Ljava/lang/Object;)Ljava/util/List;", false)
+            visitMethodInsn(INVOKEINTERFACE, "java/util/List", "size", "()I", true)
+            pushSmallInt(3)
+            visitVarInsn(ALOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/util/Collections", "nCopies", "(ILjava/lang/Object;)Ljava/util/List;", false)
+            visitVarInsn(ALOAD, 2)
+            visitMethodInsn(INVOKESTATIC, "java/util/Collections", "frequency", "(Ljava/util/Collection;Ljava/lang/Object;)I", false)
+            visitInsn(IADD)
+            visitVarInsn(ALOAD, 2)
+            visitInsn(ARRAYLENGTH)
+            visitInsn(IADD)
+            visitVarInsn(ISTORE, 3)
+
+            repeat(regimeStepCount(random, policy, 8)) { step ->
+                val a = step and 3
+                val b = (step + 1) and 3
+                val isNull = Label()
+                val afterElem = Label()
+                visitVarInsn(ALOAD, 2)
+                pushSmallInt(a)
+                visitInsn(AALOAD)
+                visitJumpInsn(IFNULL, isNull)
+                visitIincInsn(3, 3)
+                visitJumpInsn(GOTO, afterElem)
+                visitLabel(isNull)
+                visitVarInsn(ALOAD, 2)
+                pushSmallInt(a)
+                visitVarInsn(ALOAD, 2)
+                pushSmallInt(b)
+                visitInsn(AALOAD)
+                visitInsn(AASTORE)
+                visitLabel(afterElem)
+            }
+            visitVarInsn(ILOAD, 3)
+            policy.profile?.let { emitProfileIntStamp(it) }
+            visitInsn(IRETURN)
+        }
+    }
+
+    // R7 (kind = 48): (Ljava/util/Queue;)I — Queue + LinkedList + Iterator
+    // Slots: 0=this, 1=input, 2=local, 3=acc, 4=iter, 5=item
+    private fun queueLinkedListMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(48)) {
+            newObject("java/util/LinkedList")
+            visitVarInsn(ASTORE, 2)
+            for (idx in 0..3) {
+                visitVarInsn(ALOAD, 2)
+                pushSmallInt(random.nextInt(1, 32) + idx)
+                boxInt()
+                visitMethodInsn(INVOKEINTERFACE, "java/util/Queue", "offer", "(Ljava/lang/Object;)Z", true)
+                visitInsn(POP)
+            }
+            visitVarInsn(ALOAD, 2)
+            visitMethodInsn(INVOKEINTERFACE, "java/util/Queue", "size", "()I", true)
+            visitVarInsn(ISTORE, 3)
+
+            val skipInput = Label()
+            visitVarInsn(ALOAD, 1)
+            visitJumpInsn(IFNULL, skipInput)
+            visitVarInsn(ALOAD, 1)
+            visitMethodInsn(INVOKEINTERFACE, "java/util/Queue", "isEmpty", "()Z", true)
+            visitVarInsn(ALOAD, 1)
+            visitMethodInsn(INVOKEINTERFACE, "java/util/Queue", "size", "()I", true)
+            visitInsn(IADD)
+            visitVarInsn(ILOAD, 3)
+            visitInsn(IADD)
+            visitVarInsn(ISTORE, 3)
+
+            val nullPeek = Label()
+            visitVarInsn(ALOAD, 1)
+            visitMethodInsn(INVOKEINTERFACE, "java/util/Queue", "peek", "()Ljava/lang/Object;", true)
+            visitJumpInsn(IFNULL, nullPeek)
+            visitIincInsn(3, 5)
+            visitLabel(nullPeek)
+
+            visitVarInsn(ALOAD, 1)
+            visitMethodInsn(INVOKEINTERFACE, "java/util/Queue", "iterator", "()Ljava/util/Iterator;", true)
+            visitVarInsn(ASTORE, 4)
+            repeat(4) {
+                val loopDone = Label()
+                visitVarInsn(ALOAD, 4)
+                visitMethodInsn(INVOKEINTERFACE, "java/util/Iterator", "hasNext", "()Z", true)
+                visitJumpInsn(IFEQ, loopDone)
+                visitVarInsn(ALOAD, 4)
+                visitMethodInsn(INVOKEINTERFACE, "java/util/Iterator", "next", "()Ljava/lang/Object;", true)
+                visitVarInsn(ASTORE, 5)
+                val notInt = Label()
+                visitVarInsn(ALOAD, 5)
+                visitTypeInsn(INSTANCEOF, "java/lang/Integer")
+                visitJumpInsn(IFEQ, notInt)
+                visitVarInsn(ALOAD, 5)
+                visitTypeInsn(CHECKCAST, "java/lang/Integer")
+                visitMethodInsn(INVOKEVIRTUAL, "java/lang/Integer", "intValue", "()I", false)
+                visitVarInsn(ILOAD, 3)
+                visitInsn(IADD)
+                visitVarInsn(ISTORE, 3)
+                visitLabel(notInt)
+                visitLabel(loopDone)
+            }
+            visitLabel(skipInput)
+
+            repeat(regimeStepCount(random, policy, 4)) {
+                val empty = Label()
+                visitVarInsn(ALOAD, 2)
+                visitMethodInsn(INVOKEINTERFACE, "java/util/Queue", "poll", "()Ljava/lang/Object;", true)
+                visitInsn(DUP)
+                visitJumpInsn(IFNULL, empty)
+                unboxNullableInt(1)
+                visitVarInsn(ILOAD, 3)
+                visitInsn(IXOR)
+                visitVarInsn(ISTORE, 3)
+                val endStep = Label()
+                visitJumpInsn(GOTO, endStep)
+                visitLabel(empty)
+                visitInsn(POP)
+                visitLabel(endStep)
+            }
+            visitVarInsn(ILOAD, 3)
+            policy.profile?.let { emitProfileIntStamp(it) }
+            visitInsn(IRETURN)
+        }
+    }
+
+    // R8 (kind = 49): (Ljava/lang/Number;)I — Number + AtomicReference
+    // Slots: 0=this, 1=num, 2=ref, 3=acc, 4=curr
+    private fun numberAtomicRefMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(49)) {
+            val present = Label()
+            visitVarInsn(ALOAD, 1)
+            visitJumpInsn(IFNONNULL, present)
+            pushSmallInt(7)
+            boxInt()
+            visitVarInsn(ASTORE, 1)
+            visitLabel(present)
+
+            visitTypeInsn(NEW, "java/util/concurrent/atomic/AtomicReference")
+            visitInsn(DUP)
+            visitVarInsn(ALOAD, 1)
+            visitMethodInsn(INVOKESPECIAL, "java/util/concurrent/atomic/AtomicReference", "<init>", "(Ljava/lang/Object;)V", false)
+            visitVarInsn(ASTORE, 2)
+
+            visitVarInsn(ALOAD, 2)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicReference", "get", "()Ljava/lang/Object;", false)
+            visitTypeInsn(CHECKCAST, "java/lang/Number")
+            visitVarInsn(ASTORE, 4)
+
+            visitVarInsn(ALOAD, 4)
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/Number", "intValue", "()I", false)
+            visitVarInsn(ALOAD, 4)
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/Number", "longValue", "()J", false)
+            visitInsn(L2I)
+            visitInsn(IADD)
+            visitVarInsn(ALOAD, 4)
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/Number", "floatValue", "()F", false)
+            visitInsn(F2I)
+            visitInsn(IXOR)
+            visitVarInsn(ALOAD, 4)
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/Number", "doubleValue", "()D", false)
+            visitInsn(D2I)
+            visitInsn(IADD)
+            visitVarInsn(ALOAD, 4)
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/Number", "byteValue", "()B", false)
+            visitInsn(IADD)
+            visitVarInsn(ALOAD, 4)
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/Number", "shortValue", "()S", false)
+            visitInsn(IXOR)
+            visitVarInsn(ISTORE, 3)
+
+            visitVarInsn(ALOAD, 2)
+            pushSmallInt(random.nextInt(3, 64))
+            boxInt()
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicReference", "getAndSet", "(Ljava/lang/Object;)Ljava/lang/Object;", false)
+            visitInsn(POP)
+            visitVarInsn(ALOAD, 2)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicReference", "get", "()Ljava/lang/Object;", false)
+            visitTypeInsn(CHECKCAST, "java/lang/Number")
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/Number", "intValue", "()I", false)
+            visitVarInsn(ILOAD, 3)
+            visitInsn(IADD)
+            visitVarInsn(ISTORE, 3)
+
+            visitVarInsn(ILOAD, 3)
+            policy.profile?.let { emitProfileIntStamp(it) }
+            visitInsn(IRETURN)
+        }
+    }
+
+    // R8 (kind = 50): (Ljava/lang/CharSequence;)I — CharSequence + StringWriter
+    // Slots: 0=this, 1=cs, 2=sw, 3=acc, 4=len
+    private fun charSeqStringWriterMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(50)) {
+            visitTypeInsn(NEW, "java/io/StringWriter")
+            visitInsn(DUP)
+            pushSmallInt(32)
+            visitMethodInsn(INVOKESPECIAL, "java/io/StringWriter", "<init>", "(I)V", false)
+            visitVarInsn(ASTORE, 2)
+
+            visitInsn(ICONST_0)
+            visitVarInsn(ISTORE, 4)
+
+            val nullInput = Label()
+            visitVarInsn(ALOAD, 1)
+            visitJumpInsn(IFNULL, nullInput)
+
+            visitVarInsn(ALOAD, 1)
+            visitMethodInsn(INVOKEINTERFACE, "java/lang/CharSequence", "length", "()I", true)
+            visitInsn(DUP)
+            pushSmallInt(32)
+            val lenOk = Label()
+            visitJumpInsn(IF_ICMPLE, lenOk)
+            visitInsn(POP)
+            pushSmallInt(32)
+            visitLabel(lenOk)
+            visitVarInsn(ISTORE, 4)
+
+            visitVarInsn(ALOAD, 2)
+            visitVarInsn(ALOAD, 1)
+            visitInsn(ICONST_0)
+            visitVarInsn(ILOAD, 4)
+            visitMethodInsn(INVOKEINTERFACE, "java/lang/CharSequence", "subSequence", "(II)Ljava/lang/CharSequence;", true)
+            visitMethodInsn(INVOKEVIRTUAL, "java/io/StringWriter", "append", "(Ljava/lang/CharSequence;)Ljava/io/StringWriter;", false)
+            visitInsn(POP)
+            val afterAppend = Label()
+            visitJumpInsn(GOTO, afterAppend)
+
+            visitLabel(nullInput)
+            visitVarInsn(ALOAD, 2)
+            visitLdcInsn("v32")
+            visitMethodInsn(INVOKEVIRTUAL, "java/io/StringWriter", "append", "(Ljava/lang/CharSequence;)Ljava/io/StringWriter;", false)
+            visitInsn(POP)
+            visitLabel(afterAppend)
+
+            visitVarInsn(ALOAD, 2)
+            pushSmallInt('A'.code + random.nextInt(16))
+            visitMethodInsn(INVOKEVIRTUAL, "java/io/StringWriter", "write", "(I)V", false)
+
+            visitVarInsn(ALOAD, 2)
+            visitMethodInsn(INVOKEVIRTUAL, "java/io/StringWriter", "toString", "()Ljava/lang/String;", false)
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "hashCode", "()I", false)
+            visitVarInsn(ILOAD, 4)
+            visitInsn(IADD)
+            visitVarInsn(ISTORE, 3)
+
+            val empty = Label()
+            visitVarInsn(ALOAD, 1)
+            visitJumpInsn(IFNULL, empty)
+            visitVarInsn(ILOAD, 4)
+            visitJumpInsn(IFLE, empty)
+            visitVarInsn(ILOAD, 3)
+            visitVarInsn(ALOAD, 1)
+            visitInsn(ICONST_0)
+            visitMethodInsn(INVOKEINTERFACE, "java/lang/CharSequence", "charAt", "(I)C", true)
+            visitInsn(IXOR)
+            visitVarInsn(ISTORE, 3)
+            visitLabel(empty)
+
+            visitVarInsn(ILOAD, 3)
+            policy.profile?.let { emitProfileIntStamp(it) }
+            visitInsn(IRETURN)
+        }
+    }
+
+    // R8 (kind = 51): (Ljava/util/Locale;)I — Locale + TimeZone
+    // Slots: 0=this, 1=loc, 2=tz, 3=acc
+    private fun localeTimeZoneMethod(writer: ClassWriter, name: String, random: Random, policy: JunkGenerationPolicy) {
+        writer.method(ACC_PUBLIC, name, descriptorFor(51)) {
+            val present = Label()
+            visitVarInsn(ALOAD, 1)
+            visitJumpInsn(IFNONNULL, present)
+            visitFieldInsn(GETSTATIC, "java/util/Locale", "US", "Ljava/util/Locale;")
+            visitVarInsn(ASTORE, 1)
+            visitLabel(present)
+
+            visitLdcInsn("UTC")
+            visitMethodInsn(INVOKESTATIC, "java/util/TimeZone", "getTimeZone", "(Ljava/lang/String;)Ljava/util/TimeZone;", false)
+            visitVarInsn(ASTORE, 2)
+
+            visitVarInsn(ALOAD, 1)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/Locale", "getLanguage", "()Ljava/lang/String;", false)
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+            visitVarInsn(ALOAD, 1)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/Locale", "getCountry", "()Ljava/lang/String;", false)
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+            visitInsn(IADD)
+            visitVarInsn(ALOAD, 1)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/Locale", "getVariant", "()Ljava/lang/String;", false)
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+            visitInsn(IADD)
+            visitVarInsn(ALOAD, 1)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/Locale", "hashCode", "()I", false)
+            visitInsn(IXOR)
+            visitVarInsn(ALOAD, 2)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/TimeZone", "getRawOffset", "()I", false)
+            visitInsn(IADD)
+            visitVarInsn(ALOAD, 2)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/TimeZone", "useDaylightTime", "()Z", false)
+            visitInsn(IADD)
+            visitVarInsn(ALOAD, 2)
+            visitMethodInsn(INVOKEVIRTUAL, "java/util/TimeZone", "getID", "()Ljava/lang/String;", false)
+            visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false)
+            visitInsn(IADD)
+            visitVarInsn(ISTORE, 3)
+
+            if (random.nextBoolean()) {
+                visitVarInsn(ALOAD, 1)
+                visitMethodInsn(INVOKEVIRTUAL, "java/util/Locale", "toString", "()Ljava/lang/String;", false)
+                visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "hashCode", "()I", false)
+                visitVarInsn(ILOAD, 3)
+                visitInsn(IXOR)
+                visitVarInsn(ISTORE, 3)
+            }
+            visitVarInsn(ILOAD, 3)
+            policy.profile?.let { emitProfileIntStamp(it) }
+            visitInsn(IRETURN)
         }
     }
 
