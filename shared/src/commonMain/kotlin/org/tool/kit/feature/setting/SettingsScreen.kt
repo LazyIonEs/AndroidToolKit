@@ -22,8 +22,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.ElevatedToggleButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -78,7 +76,6 @@ import org.tool.kit.shared.generated.resources.enable_extended_options
 import org.tool.kit.shared.generated.resources.enable_file_alignment
 import org.tool.kit.shared.generated.resources.enable_file_alignment_tips
 import org.tool.kit.shared.generated.resources.enable_garbage_code_generation_option
-import org.tool.kit.shared.generated.resources.icon
 import org.tool.kit.shared.generated.resources.lib_rules_bundled
 import org.tool.kit.shared.generated.resources.lib_rules_check_update
 import org.tool.kit.shared.generated.resources.lib_rules_repository
@@ -160,7 +157,6 @@ fun SettingsScreen(state: SettingsUiState, isCheckUpdate: Boolean, onIntent: (Se
 /**
  * APK分析设置页
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ApkAnalysisSetUp(
     state: SettingsUiState,
@@ -231,7 +227,7 @@ private fun ApkAnalysisSetUp(
                 }
             }
             Spacer(Modifier.size(8.dp))
-            ClickAbout(
+            ClickSetting(
                 text = stringResource(Res.string.lib_rules_repository),
                 modifier = Modifier.testTag("settings-open-lib-rules-repo"),
             ) {
@@ -318,7 +314,7 @@ private fun ApkSignatureSetUp(
                 )
             }
             Spacer(Modifier.size(8.dp))
-            ClickAbout(
+            ClickSetting(
                 text = stringResource(Res.string.manage_signing_profiles),
                 modifier = Modifier.testTag("settings-manage-signing-profiles"),
                 onClick = onManageSigningProfiles,
@@ -330,7 +326,6 @@ private fun ApkSignatureSetUp(
 /**
  * 签名生成设置页
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun KeyStore(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit) {
     val userData = state.preferences.userData
@@ -461,7 +456,6 @@ private fun KeyStore(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit)
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Conventional(
     state: SettingsUiState, isCheckUpdate: Boolean, onIntent: (SettingsIntent) -> Unit, onCheckUpdate: () -> Unit, onPickOutput: () -> Unit, pickingOutput: Boolean = false
@@ -616,7 +610,6 @@ private fun DeveloperMode(state: SettingsUiState, onIntent: (SettingsIntent) -> 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun About(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit, onBrowse: (String) -> Unit, onOpenLog: () -> Unit, librariesWindow: @Composable (() -> Unit) -> Unit) {
     var isOpenLibraries by remember { mutableStateOf(false) }
@@ -746,6 +739,31 @@ private fun TextAbout(title: String, value: String) {
             textAlign = TextAlign.End,
             modifier = Modifier.padding(start = 8.dp, end = 8.dp),
         )
+    }
+}
+
+@Composable
+private fun ClickSetting(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Card(
+        modifier = modifier.fillMaxWidth()
+            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).height(38.dp),
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = "ChevronRight",
+            )
+        }
     }
 }
 
