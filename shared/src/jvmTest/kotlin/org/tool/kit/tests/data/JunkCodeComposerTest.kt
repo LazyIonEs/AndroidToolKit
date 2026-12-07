@@ -16,6 +16,7 @@ import org.tool.kit.data.generator.JunkGenerationProfile.Calls
 import org.tool.kit.data.generator.JunkGenerationProfile.Input
 import org.tool.kit.data.generator.JunkGenerationProfile.Program
 import org.tool.kit.data.generator.JunkGenerationProfile.Roles
+import org.tool.kit.domain.junk.CURRENT_JUNK_GENERATOR_VERSION
 import kotlin.test.*
 
 /** JVM execution complements archive parsing; platform stubs do not replace device/inflate tests. */
@@ -1101,6 +1102,86 @@ class JunkCodeComposerTest {
         }
         assertEquals(JunkGenerationProfile.CAPACITY, dtoFingerprints.size)
         assertEquals(JunkGenerationProfile.CAPACITY, stems.size)
+    }
+
+    @Test fun v33PeakBalancedTablePreservesInvariantsAndAvoidsStackedCollisions() {
+        assertEquals(33, CURRENT_JUNK_GENERATOR_VERSION)
+        val comboRows = mutableListOf<Triple<JunkGenerationProfile, Set<Int>, Set<Int>>>()
+        val famCounts = mutableMapOf<Int, Int>()
+        val regTriples = mutableSetOf<Set<Int>>()
+
+        for (role in Roles.entries) {
+            for (program in Program.entries) {
+                for (calls in Calls.entries) {
+                    val id = role.ordinal * 64 + Input.INTEGER.ordinal * 16 + calls.ordinal * 4 + program.ordinal
+                    val profile = JunkGenerationProfile(id, 33)
+                    assertTrue(profile.usesPeakBalancedRegimeTable)
+                    assertTrue(profile.usesExpandedOpcodeRegimes)
+                    val weights = JunkExtraMethodFamilies.activeWeights(profile)
+                    assertEquals(listOf(12, 10, 10), weights.map { it.second })
+                    val fams = weights.map { it.first }.toSet()
+                    val regs = fams.map { JunkExtraMethodFamilies.v32RegimeForKind(it) }.toSet()
+                    assertEquals(3, fams.size, "V33 profile $id must select 3 distinct families")
+                    assertEquals(3, regs.size, "V33 profile $id must span 3 distinct V32 regimes")
+                    fams.forEach { famCounts[it] = (famCounts[it] ?: 0) + 1 }
+                    regTriples += regs
+                    comboRows += Triple(profile, fams, regs)
+                }
+            }
+        }
+
+        assertEquals(64, regTriples.size, "All 64 V33 unordered regime triples must be distinct")
+        assertEquals(45, famCounts.size, "All 45 V32 families must be covered across V33 rows")
+        assertTrue(famCounts.values.all { it in 4..5 }, "V33 family counts must stay in 4..5, got $famCounts")
+
+        var badCombined = 0
+        for (a in comboRows.indices) {
+            val (pa, fa, ra) = comboRows[a]
+            val pta = (pa.calls.ordinal * 2 + pa.program.ordinal + pa.roles.ordinal * 3) % 8
+            for (b in a + 1 until comboRows.size) {
+                val (pb, fb, rb) = comboRows[b]
+                val ptb = (pb.calls.ordinal * 2 + pb.program.ordinal + pb.roles.ordinal * 3) % 8
+                val famOv = (fa intersect fb).size
+                val regOv = (ra intersect rb).size
+                assertTrue(famOv <= 1, "V33 rows $a and $b must share <= 1 family, got $famOv")
+                assertTrue(regOv <= 2, "V33 rows $a and $b must share <= 2 regimes, got $regOv")
+                if (famOv >= 1 && regOv >= 2) {
+                    badCombined++
+                    assertFalse(
+                        pta == ptb || pa.roles == pb.roles,
+                        "V33 rows $a and $b combine famOv=$famOv + regOv=$regOv with same primaryType or role",
+                    )
+                }
+            }
+        }
+        assertTrue(badCombined <= 35, "Expected V33 bad_combined <= 35, got $badCombined")
+
+        val profile33 = JunkGenerationProfile(135, 33)
+        val policy33 = JunkGenerationPolicy(
+            seed = 3300L,
+            minAssociatedClasses = 2,
+            maxAssociatedClasses = 2,
+            minMethodsPerClass = 16,
+            maxMethodsPerClass = 16,
+            enableFragments = false,
+            profile = profile33,
+        )
+        val unit33 = JunkCodeUnit(135, "com/fixture/V33_${profile33.classNameStem()}/MainActivity", "v33_smoke", policy33.seedFor(135), emptyList())
+        val composed = JunkCodeComposer.compose(unit33, "com.fixture.resources", policy33)
+        val allowedDescs = JunkExtraMethodFamilies.activeWeights(profile33)
+            .map { JunkExtraMethodFamilies.descriptorFor(it.first) }.toSet()
+        composed.classes.forEach { (_, bytes) ->
+            val node = ClassNode()
+            ClassReader(bytes).accept(node, 0)
+            node.methods.forEach { method ->
+                if (method.access and ACC_ABSTRACT == 0) {
+                    Analyzer(BasicVerifier()).analyze(node.name, method)
+                }
+                if (method.name.startsWith("step")) {
+                    assertTrue(method.desc in allowedDescs, "Unexpected V33 step descriptor ${method.desc}")
+                }
+            }
+        }
     }
 
     @Test fun defaultWeightsPreservePreWeightClassBytesAndIgnoreMapInsertionOrder() {

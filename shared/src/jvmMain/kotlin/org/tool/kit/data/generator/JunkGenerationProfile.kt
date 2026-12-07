@@ -81,6 +81,7 @@ data class JunkGenerationProfile(val id: Int, val generatorVersion: Int = GENERA
     internal val usesExpandedOpcodeRegimes = generatorVersion >= 32
     internal val usesProfiledResourceMix = generatorVersion >= 32
     internal val usesProfiledClassNaming = generatorVersion >= 32
+    internal val usesPeakBalancedRegimeTable = generatorVersion >= 33
 
     internal fun classNameStem(): String = classStemPrefixes[id / 16] + classStemSuffixes[id % 16]
 
