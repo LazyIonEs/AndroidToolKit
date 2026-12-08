@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
-
 package org.tool.kit.feature.apk
 
 import androidx.compose.foundation.Image
@@ -7,18 +5,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -264,31 +259,27 @@ internal fun ApkRuleDetailSection(
                                 ApkDetailField(stringResource(Res.string.apk_info_sdk_description), detail.description)
                             }
                             if (detail.sourceLink.isNotBlank()) {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    ApkCopyField(
-                                        stringResource(Res.string.apk_info_sdk_source_link),
-                                        detail.sourceLink,
-                                        onCopy,
-                                        Modifier.weight(1f),
-                                        technical = true,
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    ApkInfoTooltip(stringResource(Res.string.apk_info_sdk_open_link)) {
-                                        IconButton(
-                                            onClick = { onOpenUrl(detail.sourceLink) },
-                                            modifier = Modifier.testTag("apk-rule-open-link"),
-                                        ) {
-                                            Icon(
-                                                Icons.AutoMirrored.Outlined.OpenInNew,
-                                                stringResource(Res.string.apk_info_sdk_open_link),
-                                                Modifier.size(20.dp),
-                                            )
+                                ApkCopyField(
+                                    label = stringResource(Res.string.apk_info_sdk_source_link),
+                                    value = detail.sourceLink,
+                                    onCopy = onCopy,
+                                    technical = true,
+                                    secondaryActionDividerModifier = Modifier.testTag("apk-rule-link-divider"),
+                                    secondaryAction = {
+                                        ApkInfoTooltip(stringResource(Res.string.apk_info_sdk_open_link)) {
+                                            IconButton(
+                                                onClick = { onOpenUrl(detail.sourceLink) },
+                                                modifier = Modifier.testTag("apk-rule-open-link"),
+                                            ) {
+                                                Icon(
+                                                    Icons.AutoMirrored.Outlined.OpenInNew,
+                                                    stringResource(Res.string.apk_info_sdk_open_link),
+                                                    Modifier.size(20.dp),
+                                                )
+                                            }
                                         }
-                                    }
-                                }
+                                    },
+                                )
                             }
                             if (detail.contributors.isNotEmpty()) {
                                 HorizontalDivider()

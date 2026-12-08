@@ -63,9 +63,38 @@ internal fun Long.formatAarMegabytes(): String {
 internal fun Long.formatAarSize(): String = "${formatAarMegabytes()} MB"
 
 internal const val JUNK_AAR_VERSION = "3.1.0"
-const val CURRENT_JUNK_GENERATOR_VERSION = 26
+const val CURRENT_JUNK_GENERATOR_VERSION = 34
 
-data class JunkGenerationStrategy(val generatorVersion: Int = CURRENT_JUNK_GENERATOR_VERSION)
+enum class JunkConsumerKeepMode {
+    NONE,
+    KEEP_ALLOW_OBFUSCATION,
+    KEEP_PRESERVE_NAMES,
+}
+
+enum class JunkManifestActivityLimit(val limit: Int?) {
+    UP_TO_32(32),
+    UP_TO_64(64),
+    UP_TO_128(128),
+    UP_TO_256(256),
+    UP_TO_512(512),
+    ALL(null),
+    ;
+
+    fun jitterBounds(totalUnits: Int): IntRange {
+        val maxTotal = totalUnits.coerceAtLeast(1)
+        val cap = limit ?: return maxTotal..maxTotal
+        val low = ((cap * 9 + 5) / 10).coerceAtLeast(1).coerceAtMost(maxTotal)
+        val high = ((cap * 11 + 5) / 10).coerceAtLeast(low).coerceAtMost(maxTotal)
+        return low..high
+    }
+}
+
+data class JunkGenerationStrategy(
+    val generatorVersion: Int = CURRENT_JUNK_GENERATOR_VERSION,
+    val consumerKeepMode: JunkConsumerKeepMode = JunkConsumerKeepMode.KEEP_ALLOW_OBFUSCATION,
+    val manifestActivityLimit: JunkManifestActivityLimit = JunkManifestActivityLimit.UP_TO_128,
+    val keepUnusedResources: Boolean = false,
+)
 
 data class GenerateJunkCodeRequest(
     val outputPath: String,

@@ -3,22 +3,22 @@
 package org.tool.kit.feature.apk
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Refresh
@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -139,43 +140,85 @@ internal fun ApkSdkPage(
                     stringResource(Res.string.apk_info_tab_sdks),
                     { selectedUuid = null },
                 )
-                Row(
+                LazyColumn(
                     Modifier.weight(1f).fillMaxWidth().testTag("apk-sdk-detail"),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    ApkPanel(
-                        Modifier.weight(1.8f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                    ) {
-                        val primaryEntry = sdk.entries.firstOrNull { it.rule.ruleId == sdk.primaryRuleId }
-                            ?: sdk.entries.firstOrNull()
-                        ApkRuleDetailSection(
-                            uuid = sdk.uuid,
-                            ruleId = sdk.primaryRuleId,
-                            label = sdk.label,
-                            iconId = sdk.iconId,
-                            isSimpleColorIcon = sdk.isSimpleColorIcon,
-                            hasDetail = sdk.hasDetail,
-                            matchedByRegex = primaryEntry?.rule?.matchedByRegex,
-                            ruleName = primaryEntry?.rule?.ruleName,
-                            icons = ruleIcons,
-                            detailState = ruleDetails[ruleDetailKey(sdk.uuid, sdk.primaryRuleId)],
-                            onLoadDetail = onLoadDetail,
-                            onOpenUrl = onOpenUrl,
-                            onCopy = onCopy,
-                            fallbackIcon = Icons.Outlined.Extension,
-                        )
+                    item(key = "sdk-recognition") {
+                        ApkPanel(Modifier.fillMaxWidth().testTag("apk-sdk-recognition-panel")) {
+                            val primaryEntry = sdk.entries.firstOrNull { it.rule.ruleId == sdk.primaryRuleId }
+                                ?: sdk.entries.firstOrNull()
+                            ApkRuleDetailSection(
+                                uuid = sdk.uuid,
+                                ruleId = sdk.primaryRuleId,
+                                label = sdk.label,
+                                iconId = sdk.iconId,
+                                isSimpleColorIcon = sdk.isSimpleColorIcon,
+                                hasDetail = sdk.hasDetail,
+                                matchedByRegex = primaryEntry?.rule?.matchedByRegex,
+                                ruleName = primaryEntry?.rule?.ruleName,
+                                icons = ruleIcons,
+                                detailState = ruleDetails[ruleDetailKey(sdk.uuid, sdk.primaryRuleId)],
+                                onLoadDetail = onLoadDetail,
+                                onOpenUrl = onOpenUrl,
+                                onCopy = onCopy,
+                                fallbackIcon = Icons.Outlined.Extension,
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
                     }
-                    ApkPanel(Modifier.weight(0.85f).fillMaxHeight()) {
-                        Text(
-                            stringResource(Res.string.apk_info_sdk_matched_entries) + " (${sdk.entries.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                            items(
-                                sdk.entries,
-                                key = { "${it.source}:${it.rule.ruleId}:${it.name}" },
-                            ) { entry ->
-                                val sourceText = apkLibrarySourceLabel(entry.source)
+                    item(key = "sdk-entries-header") {
+                        val hasEntries = sdk.entries.isNotEmpty()
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().testTag("apk-sdk-matched-entries"),
+                            shape = if (hasEntries) {
+                                MaterialTheme.shapes.large.copy(
+                                    bottomStart = CornerSize(0.dp),
+                                    bottomEnd = CornerSize(0.dp),
+                                )
+                            } else {
+                                MaterialTheme.shapes.large
+                            },
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ) {
+                            Text(
+                                stringResource(Res.string.apk_info_sdk_matched_entries) + " (${sdk.entries.size})",
+                                modifier = Modifier.padding(
+                                    start = 16.dp,
+                                    top = 16.dp,
+                                    end = 16.dp,
+                                    bottom = if (hasEntries) 12.dp else 16.dp,
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                    }
+                    itemsIndexed(
+                        sdk.entries,
+                        key = { _, it -> "${it.source}:${it.rule.ruleId}:${it.name}" },
+                    ) { index, entry ->
+                        val isLast = index == sdk.entries.lastIndex
+                        val sourceText = apkLibrarySourceLabel(entry.source)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = if (isLast) {
+                                MaterialTheme.shapes.large.copy(
+                                    topStart = CornerSize(0.dp),
+                                    topEnd = CornerSize(0.dp),
+                                )
+                            } else {
+                                RectangleShape
+                            },
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        bottom = if (isLast) 16.dp else 0.dp,
+                                    ),
+                            ) {
                                 ListItem(
                                     onClick = { onCopy(entry.name) },
                                     modifier = Modifier.fillMaxWidth(),

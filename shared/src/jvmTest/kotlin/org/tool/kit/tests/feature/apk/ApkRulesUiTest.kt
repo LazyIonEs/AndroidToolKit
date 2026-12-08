@@ -4,12 +4,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.lifecycle.ViewModelStore
@@ -26,6 +32,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import org.jetbrains.skia.Surface
 import org.junit.Test
 import org.tool.kit.core.coroutine.AppDispatchers
 import org.tool.kit.data.repository.DefaultPreferencesRepository
@@ -115,7 +122,11 @@ class ApkRulesUiTest {
                 clipboard = ControlledClipboard(),
                 effects = effects,
                 libRules = rulesRepo,
-                ruleIcons = LibRuleIconDecoder { ImageBitmap(16, 16) },
+                ruleIcons = LibRuleIconDecoder {
+                    Surface.makeRasterN32Premul(16, 16).use { surface ->
+                        surface.makeImageSnapshot().use { it.toComposeImageBitmap() }
+                    }
+                },
                 actions = RecordingDesktopActions(),
             )
             store.put("vm", vm)
@@ -249,6 +260,7 @@ class ApkRulesUiTest {
                 rulesMetadata = ApkLibRulesMetadata(5, 50L, 3053, "sha", "rev", isBundled = true),
             )
         )
+        val copied = mutableListOf<String>()
         val openedUrls = mutableListOf<String>()
         setContent {
             AppTheme(false) {
@@ -261,6 +273,7 @@ class ApkRulesUiTest {
                                 val key = ruleDetailKey(intent.uuid, intent.ruleId)
                                 state = state.copy(ruleDetails = state.ruleDetails + (key to RuleDetailState.Loaded(detail)))
                             }
+                            is ApkInformationIntent.CopyText -> copied += intent.value
                             is ApkInformationIntent.OpenUrl -> openedUrls += intent.url
                             else -> Unit
                         }
@@ -277,8 +290,18 @@ class ApkRulesUiTest {
         onNodeWithTag("apk-sdk-detail").assertIsDisplayed()
         onNodeWithText("Google").assertIsDisplayed()
         onNodeWithText("Flutter cross-platform UI toolkit.").assertIsDisplayed()
+        onNodeWithTag("apk-rule-link-divider", useUnmergedTree = true).assertIsDisplayed()
+        val copyBounds = onNode(
+            hasContentDescription("复制项目主页") and
+                hasAnyAncestor(hasTestTag("apk-rule-detail-section"))
+        ).getUnclippedBoundsInRoot()
+        val dividerBounds = onNodeWithTag("apk-rule-link-divider", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val openLinkBounds = onNodeWithTag("apk-rule-open-link").getUnclippedBoundsInRoot()
+        assertTrue(copyBounds.right < dividerBounds.left)
+        assertTrue(dividerBounds.right < openLinkBounds.left)
         onNodeWithTag("apk-rule-open-link").performClick()
         assertEquals(listOf("https://flutter.dev"), openedUrls)
+        assertTrue(copied.isEmpty())
 
         onNodeWithTag("apk-detail-back").performClick()
         onNodeWithTag("apk-detail-search-toggle").performClick()
@@ -288,10 +311,101 @@ class ApkRulesUiTest {
         onNodeWithTag("apk-tab-2").performClick()
         onNodeWithTag("apk-component-Activity:io.flutter.embedding.android.FlutterActivity").performClick()
         onNodeWithTag("apk-rule-detail-section").assertIsDisplayed()
+        onNodeWithTag("apk-rule-open-link").performScrollTo().assertIsDisplayed()
+        onNodeWithTag("apk-rule-link-divider", useUnmergedTree = true).assertIsDisplayed()
 
         onNodeWithTag("apk-tab-3").performClick()
         onNodeWithTag("apk-library-lib/arm64-v8a/libflutter.so").performClick()
         onNodeWithTag("apk-rule-detail-section").assertIsDisplayed()
+        onNodeWithTag("apk-rule-open-link").performScrollTo().assertIsDisplayed()
+        onNodeWithTag("apk-rule-link-divider", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun sdkDetailStacksRecognitionAboveMatchedEntries() = runDesktopComposeUiTest(width = 900, height = 900) {
+        val flutterMatch = ApkLibRuleMatch(
+            ruleId = 71,
+            uuid = flutterUuid,
+            label = "Flutter",
+            type = ApkLibRuleType.Native,
+            iconId = "ic_lib_flutter",
+            isSimpleColorIcon = false,
+            hasDetail = true,
+            matchedByRegex = false,
+            ruleName = "libflutter.so",
+        )
+        val sample = ApkInformationTestData.sample.copy(
+            ruleAnalysis = ApkRuleAnalysis(
+                sdks = listOf(
+                    ApkRecognizedSdk(
+                        uuid = flutterUuid,
+                        label = "Flutter",
+                        iconId = "ic_lib_flutter",
+                        isSimpleColorIcon = false,
+                        hasDetail = true,
+                        primaryRuleId = 71,
+                        sources = setOf(ApkLibrarySource.Native, ApkLibrarySource.Activity, ApkLibrarySource.Dex),
+                        entries = listOf(
+                            ApkDetectedEntry("lib/arm64-v8a/libflutter.so", ApkLibrarySource.Native, flutterMatch),
+                            ApkDetectedEntry("io.flutter.embedding.android.FlutterActivity", ApkLibrarySource.Activity, flutterMatch),
+                            ApkDetectedEntry("io.flutter.embedding.engine", ApkLibrarySource.Dex, flutterMatch),
+                        ),
+                    )
+                ),
+                dexMatches = listOf(ApkDetectedEntry("io.flutter.embedding.engine", ApkLibrarySource.Dex, flutterMatch)),
+                staticMatches = emptyList(),
+                actionMatches = emptyList(),
+                rulesVersion = 50L,
+            ),
+        )
+        val detail = ApkLibRuleDetail(
+            uuid = flutterUuid,
+            ruleId = 71,
+            label = "Flutter",
+            devTeam = "Google",
+            description = "Flutter cross-platform UI toolkit.",
+            sourceLink = "https://flutter.dev",
+            contributors = listOf("Absinthe"),
+            locale = "en",
+        )
+        val copied = mutableListOf<String>()
+        val state = ApkInformationUiState(
+            phase = ApkInformationPhase.Result,
+            inputFile = "/app.apk",
+            result = sample,
+            ruleIcons = mapOf("ic_lib_flutter" to ImageBitmap(16, 16)),
+            ruleDetails = mapOf(ruleDetailKey(flutterUuid, 71) to RuleDetailState.Loaded(detail)),
+            rulesMetadata = ApkLibRulesMetadata(5, 50L, 3053, "sha", "rev", isBundled = true),
+        )
+        setContent {
+            AppTheme(false) {
+                ApkInformationScreen(
+                    state = state,
+                    useDarkTheme = false,
+                    onIntent = { intent ->
+                        if (intent is ApkInformationIntent.CopyText) copied += intent.value
+                    },
+                    onPickFile = {},
+                    dragging = false,
+                    dropTarget = ApkInformationTestData.target,
+                )
+            }
+        }
+
+        onNodeWithTag("apk-tab-5").performClick().assertIsSelected()
+        onNodeWithTag("apk-sdk-$flutterUuid").assertIsDisplayed().performClick()
+        onNodeWithTag("apk-sdk-detail").assertIsDisplayed()
+        onNodeWithTag("apk-sdk-recognition-panel").assertIsDisplayed()
+        onNodeWithTag("apk-sdk-matched-entries").assertIsDisplayed()
+
+        val recognitionBounds = onNodeWithTag("apk-sdk-recognition-panel").getUnclippedBoundsInRoot()
+        val matchedEntriesBounds = onNodeWithTag("apk-sdk-matched-entries").getUnclippedBoundsInRoot()
+        assertTrue(recognitionBounds.bottom < matchedEntriesBounds.top)
+        assertEquals(recognitionBounds.left, matchedEntriesBounds.left)
+        assertEquals(recognitionBounds.right, matchedEntriesBounds.right)
+
+        onNodeWithText("lib/arm64-v8a/libflutter.so").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(listOf("lib/arm64-v8a/libflutter.so"), copied)
     }
 
     private class FakeLibRulesRepository(private val flutterUuid: String) : LibRulesRepository {

@@ -1,5 +1,7 @@
 package org.tool.kit.data.generator
 
+import org.tool.kit.domain.junk.JunkConsumerKeepMode
+import org.tool.kit.domain.junk.JunkManifestActivityLimit
 import kotlin.random.Random
 
 /** Internal defaults; the existing Activity inputs remain the only required scale controls. */
@@ -53,7 +55,23 @@ data class JunkGenerationPolicy(
     val profile: JunkGenerationProfile? = null,
     val includeDtoStringAdapters: Boolean = false,
     val includeDtoComparison: Boolean = false,
+    val consumerKeepMode: JunkConsumerKeepMode? = null,
+    val manifestActivityLimit: JunkManifestActivityLimit? = null,
+    val keepUnusedResources: Boolean = false,
 ) {
+    internal val resolvedConsumerKeepMode: JunkConsumerKeepMode
+        get() = consumerKeepMode ?: if (profile?.usesObfuscationFriendlyPackaging == true) {
+            JunkConsumerKeepMode.KEEP_ALLOW_OBFUSCATION
+        } else {
+            JunkConsumerKeepMode.NONE
+        }
+
+    internal val resolvedManifestActivityLimit: JunkManifestActivityLimit
+        get() = manifestActivityLimit ?: if (profile?.usesObfuscationFriendlyPackaging == true) {
+            JunkManifestActivityLimit.UP_TO_128
+        } else {
+            JunkManifestActivityLimit.ALL
+        }
     init {
         require(minAssociatedClasses in 0..maxAssociatedClasses && maxAssociatedClasses <= 32)
         require(minMethodsPerClass in 1..maxMethodsPerClass && maxMethodsPerClass in 11..128)
@@ -86,6 +104,9 @@ data class JunkGenerationPolicy(
         profile?.let { put("profile", it.snapshot()) }
         if (includeDtoStringAdapters) put("includeDtoStringAdapters", true)
         if (includeDtoComparison) put("includeDtoComparison", true)
+        consumerKeepMode?.let { put("consumerKeepMode", it.name) }
+        manifestActivityLimit?.let { put("manifestActivityLimit", it.name) }
+        if (keepUnusedResources) put("keepUnusedResources", true)
     }
 
     /** SplitMix64-derived streams depend on task identity, never on worker scheduling. */

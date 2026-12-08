@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
-
 package org.tool.kit.feature.apk
 
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +22,6 @@ import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +57,7 @@ import org.tool.kit.domain.apk.ApkArchivePreviewKind
 import org.tool.kit.domain.apk.ApkFileCategory
 import org.tool.kit.domain.apk.previewKind
 import org.tool.kit.shared.generated.resources.Res
+import org.tool.kit.shared.generated.resources.apk_info_abi
 import org.tool.kit.shared.generated.resources.apk_info_abi_count
 import org.tool.kit.shared.generated.resources.apk_info_all
 import org.tool.kit.shared.generated.resources.apk_info_analysis_unavailable
@@ -68,21 +66,21 @@ import org.tool.kit.shared.generated.resources.apk_info_archive_overhead
 import org.tool.kit.shared.generated.resources.apk_info_breakdown
 import org.tool.kit.shared.generated.resources.apk_info_browse_files
 import org.tool.kit.shared.generated.resources.apk_info_composition
+import org.tool.kit.shared.generated.resources.apk_info_compressed_size
 import org.tool.kit.shared.generated.resources.apk_info_copy
 import org.tool.kit.shared.generated.resources.apk_info_detail_matches
 import org.tool.kit.shared.generated.resources.apk_info_file_count
 import org.tool.kit.shared.generated.resources.apk_info_files_sorted
-import org.tool.kit.shared.generated.resources.apk_info_original_size
 import org.tool.kit.shared.generated.resources.apk_info_metadata_zip_label
-import org.tool.kit.shared.generated.resources.apk_info_abi
 import org.tool.kit.shared.generated.resources.apk_info_no_native_libraries
-import org.tool.kit.shared.generated.resources.apk_info_preview_file
-import org.tool.kit.shared.generated.resources.apk_info_sdk_minimum
-import org.tool.kit.shared.generated.resources.apk_info_sdk_target
-import org.tool.kit.shared.generated.resources.apk_info_sdk_compile
+import org.tool.kit.shared.generated.resources.apk_info_original_size
 import org.tool.kit.shared.generated.resources.apk_info_path_checksums
+import org.tool.kit.shared.generated.resources.apk_info_preview_file
 import org.tool.kit.shared.generated.resources.apk_info_preview_manifest
 import org.tool.kit.shared.generated.resources.apk_info_runtime
+import org.tool.kit.shared.generated.resources.apk_info_sdk_compile
+import org.tool.kit.shared.generated.resources.apk_info_sdk_minimum
+import org.tool.kit.shared.generated.resources.apk_info_sdk_target
 import org.tool.kit.shared.generated.resources.apk_info_search_details
 import org.tool.kit.shared.generated.resources.apk_info_size
 import org.tool.kit.shared.generated.resources.apk_info_size_help
@@ -379,17 +377,17 @@ internal fun ApkPackagePage(
                                     stringResource(
                                         Res.string.apk_info_original_size
                                     )
-                                } ${file.size.apkBytes()}",
+                                } ${file.size.apkBytes()} · ${
+                                    stringResource(
+                                        Res.string.apk_info_compressed_size
+                                    )
+                                } ${file.compressedSize.apkBytes()}",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         },
                         trailingContent = {
                             val previewKind = file.previewKind()
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    file.compressedSize.apkBytes(),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
                                 if (previewKind != null) {
                                     ApkInfoTooltip(stringResource(Res.string.apk_info_preview_file)) {
                                         IconButton(
@@ -403,6 +401,7 @@ internal fun ApkPackagePage(
                                             )
                                         }
                                     }
+                                    ApkActionDivider(Modifier.testTag("apk-file-action-divider-${file.path}"))
                                 }
                                 ApkCopyButton(
                                     stringResource(Res.string.apk_info_copy, file.path),

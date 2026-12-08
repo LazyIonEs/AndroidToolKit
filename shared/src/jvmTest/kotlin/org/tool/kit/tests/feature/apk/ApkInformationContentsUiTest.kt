@@ -107,6 +107,16 @@ class ApkInformationContentsUiTest {
         first.assertIsDisplayed()
         val second = onNodeWithTag("apk-file-lib/arm64-v8a/libgraphics.so")
         assertTrue(first.fetchSemanticsNode().boundsInRoot.top < second.fetchSemanticsNode().boundsInRoot.top)
+        onNode(
+            hasText("原生库 · 原始大小 5.0 MB · 压缩后大小 2.0 MB") and
+                hasAnyAncestor(hasTestTag("apk-file-lib/arm64-v8a/libgraphics.so")),
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+        onNode(
+            hasText("2.0 MB") and
+                hasAnyAncestor(hasTestTag("apk-file-lib/arm64-v8a/libgraphics.so")),
+            useUnmergedTree = true
+        ).assertDoesNotExist()
         first.performClick()
         assertEquals(listOf("lib/x86_64/libgraphics.so"), copied)
     }

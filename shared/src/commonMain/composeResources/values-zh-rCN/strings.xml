@@ -157,6 +157,16 @@
     <string name="junk_package_name">包名</string>
     <string name="suffix">后缀</string>
     <string name="start_generating">开始生成</string>
+    <string name="aar_manifest_activity_limit">Manifest Activity 上限</string>
+    <string name="aar_manifest_activity_limit_all">全量</string>
+    <string name="aar_manifest_activity_limit_jitter">±10% 随机浮动</string>
+    <string name="aar_manifest_activity_limit_jitter_range">±10% 随机浮动（%1$d–%2$d）</string>
+    <string name="aar_manifest_activity_limit_all_hint">所有生成单元均注册为 Activity</string>
+    <string name="junk_usage_guide">使用说明</string>
+    <string name="junk_usage_guide_title">垃圾代码生成规则与宿主配置说明</string>
+    <string name="junk_copy_host_proguard">复制宿主 ProGuard 配置</string>
+    <string name="junk_copy_host_proguard_done">已复制宿主 ProGuard 配置</string>
+    <string name="junk_usage_guide_close">关闭</string>
 
     <string name="apk_signature">APK签名</string>
     <string name="signature_suffix">签名后缀</string>
@@ -512,6 +522,7 @@
     <string name="apk_info_expand_details">展开详情</string>
     <string name="apk_info_collapse_details">收起详情</string>
     <string name="apk_info_original_size">原始大小</string>
+    <string name="apk_info_compressed_size">压缩后大小</string>
     <string name="apk_info_archive_size">包内大小</string>
     <string name="apk_info_component_name">完整类名</string>
     <string name="apk_info_process">运行进程</string>

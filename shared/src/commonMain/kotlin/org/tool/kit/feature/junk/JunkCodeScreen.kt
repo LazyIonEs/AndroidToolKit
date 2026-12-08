@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.defaultScrollbarStyle
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -25,10 +28,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Layers
@@ -46,6 +52,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
@@ -62,9 +69,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -76,6 +85,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
+import org.tool.kit.domain.junk.JunkManifestActivityLimit
 import org.tool.kit.feature.ui.ActionLoadingContent
 import org.tool.kit.feature.ui.FolderInput
 import org.tool.kit.model.JunkMode
@@ -83,6 +93,10 @@ import org.tool.kit.shared.generated.resources.Res
 import org.tool.kit.shared.generated.resources.aar_batch_configuration
 import org.tool.kit.shared.generated.resources.aar_count
 import org.tool.kit.shared.generated.resources.aar_count_unit
+import org.tool.kit.shared.generated.resources.aar_manifest_activity_limit
+import org.tool.kit.shared.generated.resources.aar_manifest_activity_limit_all
+import org.tool.kit.shared.generated.resources.aar_manifest_activity_limit_all_hint
+import org.tool.kit.shared.generated.resources.aar_manifest_activity_limit_jitter_range
 import org.tool.kit.shared.generated.resources.aar_name
 import org.tool.kit.shared.generated.resources.aar_output_folder_name
 import org.tool.kit.shared.generated.resources.aar_output_path
@@ -92,6 +106,7 @@ import org.tool.kit.shared.generated.resources.aar_total_size_range
 import org.tool.kit.shared.generated.resources.junk_package_name
 import org.tool.kit.shared.generated.resources.junk_random_resource_prefix
 import org.tool.kit.shared.generated.resources.junk_random_suffix
+import org.tool.kit.shared.generated.resources.junk_usage_guide
 import org.tool.kit.shared.generated.resources.resource_prefix
 import org.tool.kit.shared.generated.resources.start_generating
 import org.tool.kit.shared.generated.resources.suffix
@@ -112,6 +127,7 @@ fun JunkCodeScreen(
     onIntent: (JunkCodeIntent) -> Unit,
     pickOutput: () -> Unit,
     pickingOutput: Boolean = false,
+    onOpenGuide: () -> Unit = {},
 ) {
     Card(
         modifier = Modifier.fillMaxSize()
@@ -141,6 +157,7 @@ fun JunkCodeScreen(
                     stackPanels = contentWidth < 600.dp,
                     stackFields = contentWidth < 320.dp,
                     compact = contentWidth < 420.dp,
+                    onOpenGuide = onOpenGuide,
                 )
             }
         }
@@ -156,6 +173,7 @@ private fun AnimatedModeContent(
     stackPanels: Boolean,
     stackFields: Boolean,
     compact: Boolean,
+    onOpenGuide: () -> Unit,
 ) {
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
     val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -185,7 +203,7 @@ private fun AnimatedModeContent(
                     if (active) scrollState.scrollTo(0)
                 }
                 FormPanels(
-                    displayed, onActiveIntent, stackPanels, stackFields,
+                    displayed, onActiveIntent, stackPanels, stackFields, compact,
                     Modifier.fillMaxWidth().testTag("aar-form-scroll").verticalScroll(scrollState)
                         .padding(end = scrollbarGutter, top = 8.dp, bottom = 8.dp),
                 )
@@ -205,7 +223,7 @@ private fun AnimatedModeContent(
                     )
                 }
             }
-            GenerateFooter(displayed, compact) { onActiveIntent(JunkCodeIntent.Submit) }
+            GenerateFooter(displayed, compact, onOpenGuide) { onActiveIntent(JunkCodeIntent.Submit) }
         }
     }
 }
@@ -216,6 +234,7 @@ private fun FormPanels(
     onIntent: (JunkCodeIntent) -> Unit,
     stackPanels: Boolean,
     stackFields: Boolean,
+    compact: Boolean,
     modifier: Modifier,
 ) {
     val panelHeight = if (stackPanels) Modifier else Modifier.heightIn(min = 200.dp)
@@ -223,7 +242,7 @@ private fun FormPanels(
         JunkMode.SINGLE -> state.single.size
         JunkMode.MULTI -> state.multi.size
     }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AarFormPair(
             stacked = stackPanels,
             spacing = if (stackPanels) 12.dp else 8.dp,
@@ -253,6 +272,132 @@ private fun FormPanels(
             AarSizeSlider(size, state.mode, Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp)) {
                 onIntent(JunkCodeIntent.SizeRangeChanged(it))
             }
+        }
+        ManifestActivityLimitBar(
+            selected = state.manifestActivityLimit,
+            compact = compact,
+            onSelect = { onIntent(JunkCodeIntent.ManifestActivityLimitChanged(it)) },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ManifestActivityLimitBar(
+    selected: JunkManifestActivityLimit,
+    compact: Boolean,
+    onSelect: (JunkManifestActivityLimit) -> Unit,
+) {
+    val allLabel = stringResource(Res.string.aar_manifest_activity_limit_all)
+    val hintText = if (selected == JunkManifestActivityLimit.ALL) {
+        stringResource(Res.string.aar_manifest_activity_limit_all_hint)
+    } else {
+        val bounds = selected.jitterBounds(Int.MAX_VALUE)
+        stringResource(Res.string.aar_manifest_activity_limit_jitter_range, bounds.first, bounds.last)
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag("aar-manifest-limit-panel"),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(Res.string.aar_manifest_activity_limit),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = hintText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (compact) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    JunkManifestActivityLimit.entries.forEach { option ->
+                        ManifestActivityLimitOptionChip(
+                            option = option,
+                            label = option.limit?.toString() ?: allLabel,
+                            isSelected = option == selected,
+                            compact = true,
+                            onSelect = { onSelect(option) },
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    JunkManifestActivityLimit.entries.forEach { option ->
+                        ManifestActivityLimitOptionChip(
+                            option = option,
+                            label = option.limit?.toString() ?: allLabel,
+                            isSelected = option == selected,
+                            compact = false,
+                            modifier = Modifier.weight(1f),
+                            onSelect = { onSelect(option) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManifestActivityLimitOptionChip(
+    option: JunkManifestActivityLimit,
+    label: String,
+    isSelected: Boolean,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    onSelect: () -> Unit,
+) {
+    val optionShape = MaterialTheme.shapes.medium
+    val contentModifier = if (compact) Modifier.widthIn(min = 72.dp) else Modifier.fillMaxWidth()
+    Surface(
+        shape = optionShape,
+        color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+        contentColor = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.outlineVariant,
+        ),
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = contentModifier
+                .clip(optionShape)
+                .testTag("junk-manifest-limit-${option.name}")
+                .selectable(
+                    selected = isSelected,
+                    role = Role.RadioButton,
+                    onClick = { if (!isSelected) onSelect() },
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
@@ -423,7 +568,12 @@ private fun JunkMode(currentJunkMode: JunkMode, onIntent: (JunkCodeIntent) -> Un
 }
 
 @Composable
-private fun GenerateFooter(state: JunkCodeUiState, compact: Boolean, onSubmit: () -> Unit) {
+private fun GenerateFooter(
+    state: JunkCodeUiState,
+    compact: Boolean,
+    onOpenGuide: () -> Unit,
+    onSubmit: () -> Unit,
+) {
     HorizontalDivider(Modifier.padding(end = scrollbarGutter))
     val footer = Modifier.fillMaxWidth().padding(
         end = scrollbarGutter,
@@ -433,18 +583,34 @@ private fun GenerateFooter(state: JunkCodeUiState, compact: Boolean, onSubmit: (
     if (compact) {
         Column(footer, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutputSummary(state, Modifier.fillMaxWidth())
-            GenerateButton(
-                busy = state.busy,
-                onSubmit = onSubmit,
-                modifier = Modifier.fillMaxWidth(),
-                fillWidth = true,
-            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                UsageGuideButton(onOpenGuide, Modifier.weight(1f))
+                GenerateButton(
+                    busy = state.busy,
+                    onSubmit = onSubmit,
+                    modifier = Modifier.weight(1f),
+                    fillWidth = true,
+                )
+            }
         }
     } else {
-        Row(footer, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(footer, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             OutputSummary(state, Modifier.weight(1f))
+            UsageGuideButton(onOpenGuide)
             GenerateButton(busy = state.busy, onSubmit = onSubmit)
         }
+    }
+}
+
+@Composable
+private fun UsageGuideButton(onOpenGuide: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButton(
+        onClick = onOpenGuide,
+        modifier = modifier.testTag("junk-usage-guide-button"),
+    ) {
+        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+        Text(stringResource(Res.string.junk_usage_guide))
     }
 }
 

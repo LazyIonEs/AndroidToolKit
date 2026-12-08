@@ -79,6 +79,18 @@ internal object JunkLayoutComposer {
                     else -> null
                 }
             }
+        private val theme = layoutProfile?.takeIf { it.usesPurposeLayoutThemes }?.let(JunkLayoutTheme::forProfile)
+        private val allowRelativeLayout = when {
+            layoutProfile?.usesProfiledResourceMix == true -> when ((layoutProfile.roles.ordinal + layoutProfile.calls.ordinal) % 4) {
+                0 -> false
+                1 -> random.nextInt(4) == 0
+                2 -> random.nextBoolean()
+                else -> true
+            }
+            layoutProfile?.usesProfiledResourceTypes == true ->
+                ((layoutProfile.calls.ordinal + layoutProfile.program.ordinal) and 1) != 0
+            else -> true
+        }
         private val contentWidgets = layoutProfile?.let(::widgetsForProfile).orEmpty()
         private val complexity = listOf("simple", "medium", "complex").random(random)
         private val sampledDepth = when (complexity) {
@@ -100,8 +112,8 @@ internal object JunkLayoutComposer {
                 "Layout limits must allow at least one node, one depth level, and 256 bytes"
             }
             val rootType = when (purpose) {
-                PagePurpose.DETAIL -> if (layoutProfile?.input == Input.TEXT) "RelativeLayout" else "GridLayout"
-                PagePurpose.FORM -> if (layoutProfile?.input == Input.PAIR) "RelativeLayout" else "LinearLayout"
+                PagePurpose.DETAIL -> if (layoutProfile?.input == Input.TEXT && allowRelativeLayout) "RelativeLayout" else "GridLayout"
+                PagePurpose.FORM -> if (layoutProfile?.input == Input.PAIR && allowRelativeLayout) "RelativeLayout" else "LinearLayout"
                 PagePurpose.LIST, PagePurpose.SETTINGS -> if (depthLimit >= 4) "ScrollView" else "LinearLayout"
                 null -> {
                     val rootTypes = if (depthLimit < 3) listOf("LinearLayout", "RelativeLayout", "GridLayout") else containers
@@ -111,8 +123,8 @@ internal object JunkLayoutComposer {
             val root = container(rootType).apply {
                 attribute("layout_width", "match_parent")
                 attribute("layout_height", "match_parent")
-                attribute("padding", "${random.nextInt(8, 25)}dp")
-                if (random.nextBoolean()) attribute("background", backgrounds.random(random))
+                attribute("padding", if (theme != null) "${theme.rootPaddingDp}dp" else "${random.nextInt(8, 25)}dp")
+                if (random.nextBoolean()) attribute("background", (theme?.backgrounds ?: backgrounds).random(random))
             }
             count++
             if (purpose == null) fill(root, 1, Region.entries.random(random), target - 1)
@@ -182,48 +194,58 @@ internal object JunkLayoutComposer {
 
         private fun fillRangeForm(body: Node, bodyDepth: Int) {
             val canGroup = bodyDepth + 2 <= depthLimit
+            val range = theme?.rangeTheme
+            val prefixLabel = range?.prefix ?: "Range"
+            val lowLabel = range?.lowLabel ?: "Lower bound"
+            val highLabel = range?.highLabel ?: "Upper bound"
+            val modeDesc = range?.modeDescription ?: "Range behavior"
+            val modes = range?.modes ?: defaultRangeModes
+            val previewLabel = range?.previewLabel ?: "Range preview"
             var rangeIndex = 0
             // Reserve room for the submit action while adding complete pairs of bound fields.
             while (target - count >= 3) {
                 rangeIndex++
-                val prefix = if (rangeIndex == 1) "" else "Range $rangeIndex "
+                val prefix = if (rangeIndex == 1) "" else "$prefixLabel $rangeIndex "
                 val fields = if (canGroup && target - count >= 4) {
                     container("LinearLayout").apply { attribute("orientation", "horizontal") }
                         .also { addPageNode(body, it) }
                 } else body
-                addPageNode(fields, widget(Region.FORM, "EditText", "${prefix}Lower bound"))
-                addPageNode(fields, widget(Region.FORM, "EditText", "${prefix}Upper bound"))
+                addPageNode(fields, widget(Region.FORM, "EditText", "$prefix$lowLabel"))
+                addPageNode(fields, widget(Region.FORM, "EditText", "$prefix$highLabel"))
                 if (canGroup && target - count >= 4) {
                     val mode = container("RadioGroup").apply {
                         attribute("orientation", "vertical")
-                        attribute("contentDescription", "${prefix}Range behavior")
+                        attribute("contentDescription", "$prefix$modeDesc")
                     }
                     addPageNode(body, mode)
-                    addPageNode(mode, widget(Region.FORM, "RadioButton", "Clamp"))
-                    addPageNode(mode, widget(Region.FORM, "RadioButton", "Rescale"))
+                    addPageNode(mode, widget(Region.FORM, "RadioButton", modes[0]))
+                    addPageNode(mode, widget(Region.FORM, "RadioButton", modes[1]))
                     if (target - count >= 2 && random.nextBoolean()) {
-                        addPageNode(mode, widget(Region.FORM, "RadioButton", "Wrap"))
+                        addPageNode(mode, widget(Region.FORM, "RadioButton", modes[2]))
                     }
                 }
             }
-            if (target - count == 2) addPageNode(body, widget(Region.CONTENT, "ProgressBar", "Range preview"))
+            if (target - count == 2) addPageNode(body, widget(Region.CONTENT, "ProgressBar", previewLabel))
             addPageNode(body, widget(Region.ACTION, "Button"))
         }
 
         private fun fillValueSettings(body: Node, bodyDepth: Int) {
-            addPageNode(body, widget(Region.FORM, "Switch", "Enable adjustments"))
+            val settings = theme?.settingsTheme
+            val enableLabel = settings?.enableAdjustmentsLabel ?: "Enable adjustments"
+            val switchLabels = settings?.switchLabels ?: switchSettingLabels
+            addPageNode(body, widget(Region.FORM, "Switch", enableLabel))
             addSliderSetting(body, bodyDepth)
             while (count < target) {
                 if (target - count >= 2 && random.nextInt(4) != 0) {
                     addSliderSetting(body, bodyDepth)
                 } else {
-                    addPageNode(body, widget(Region.FORM, "Switch", switchSettingLabels.random(random)))
+                    addPageNode(body, widget(Region.FORM, "Switch", switchLabels.random(random)))
                 }
             }
         }
 
         private fun addSliderSetting(body: Node, bodyDepth: Int) {
-            val title = sliderSettingLabels.random(random)
+            val title = (theme?.settingsTheme?.sliderLabels ?: sliderSettingLabels).random(random)
             val row = if (bodyDepth + 2 <= depthLimit && target - count >= 3) {
                 container("LinearLayout").apply {
                     attribute("orientation", if (random.nextBoolean()) "horizontal" else "vertical")
@@ -250,8 +272,14 @@ internal object JunkLayoutComposer {
                     val childRegion = if (purpose == null) Region.entries.random(random)
                         else if (random.nextInt(6) == 0) Region.TITLE else purpose.region
                     // A single-child wrapper needs a body which can actually hold the region.
-                    val child = if (purpose != null) pageSection(purpose.sectionTypes.random(random), purpose, childRegion)
-                        else {
+                    val child = if (purpose != null) {
+                        val candidates = if (!allowRelativeLayout) {
+                            purpose.sectionTypes.filter { it != "RelativeLayout" }.ifEmpty { listOf("LinearLayout") }
+                        } else {
+                            purpose.sectionTypes
+                        }
+                        pageSection(candidates.random(random), purpose, childRegion)
+                    } else {
                             val childType = if (oneChild) listOf("LinearLayout", "RelativeLayout", "GridLayout").random(random)
                                 else containerFor(childRegion, parentDepth)
                             container(childType)
@@ -303,7 +331,7 @@ internal object JunkLayoutComposer {
                 }
                 "ScrollView" -> attribute("fillViewport", "true")
             }
-            if (random.nextInt(3) == 0) attribute("padding", "${random.nextInt(4, 13)}dp")
+            if (random.nextInt(3) == 0) attribute("padding", if (theme != null) "${theme.containerPaddingDp}dp" else "${random.nextInt(4, 13)}dp")
             if (random.nextInt(8) == 0) optionalResource(this, "background", "drawable")
         }
 
@@ -333,10 +361,10 @@ internal object JunkLayoutComposer {
                     }
                 }
             }
-            if (random.nextBoolean()) child.attribute("layout_marginTop", "${random.nextInt(2, 9)}dp")
+            if (random.nextBoolean()) child.attribute("layout_marginTop", if (theme != null) "${theme.marginTopDp}dp" else "${random.nextInt(2, 9)}dp")
             if (random.nextInt(3) == 0) {
-                child.attribute("layout_marginStart", "${random.nextInt(2, 9)}dp")
-                child.attribute("layout_marginEnd", "${random.nextInt(2, 9)}dp")
+                child.attribute("layout_marginStart", if (theme != null) "${theme.marginHorizontalDp}dp" else "${random.nextInt(2, 9)}dp")
+                child.attribute("layout_marginEnd", if (theme != null) "${theme.marginHorizontalDp}dp" else "${random.nextInt(2, 9)}dp")
             }
             parent.children += child
         }
@@ -358,14 +386,19 @@ internal object JunkLayoutComposer {
                 when (type) {
                     "TextView", "Button", "CheckBox", "Switch", "ToggleButton", "RadioButton" -> {
                         if (type == "ToggleButton") {
-                            attribute("textOn", "Enabled")
-                            attribute("textOff", "Disabled")
-                        } else attribute("text", labelText ?: if (requiredType == "Button" && region == Region.ACTION) "Apply" else label())
-                        attribute("textSize", "${if (region == Region.TITLE) random.nextInt(18, 27) else random.nextInt(12, 18)}sp")
+                            attribute("textOn", theme?.toggleOnLabel ?: "Enabled")
+                            attribute("textOff", theme?.toggleOffLabel ?: "Disabled")
+                        } else attribute("text", labelText ?: if (requiredType == "Button" && region == Region.ACTION) (theme?.actionLabel ?: "Apply") else label())
+                        val textSize = if (theme != null) {
+                            if (region == Region.TITLE) theme.titleTextSizeSp else theme.bodyTextSizeSp
+                        } else {
+                            if (region == Region.TITLE) random.nextInt(18, 27) else random.nextInt(12, 18)
+                        }
+                        attribute("textSize", "${textSize}sp")
                         if (type == "TextView") {
                             attribute("maxLines", random.nextInt(1, 5).toString())
                             attribute("ellipsize", "end")
-                            attribute("textColor", foregrounds.random(random))
+                            attribute("textColor", (theme?.foregrounds ?: foregrounds).random(random))
                             if (random.nextBoolean()) attribute("gravity", listOf("start", "center", "end").random(random))
                             if (region == Region.TITLE && random.nextBoolean()) attribute("textStyle", "bold")
                         }
@@ -392,9 +425,9 @@ internal object JunkLayoutComposer {
                             if (policy.resources.drawable > 0) "drawable" else "mipmap"
                         } else if (random.nextInt(4) == 0) "mipmap" else "drawable"
                         if (optionalResource(this, "src", iconType, ICON) && sharedIcons) {
-                            attribute("tint", foregrounds.random(random))
+                            attribute("tint", (theme?.foregrounds ?: foregrounds).random(random))
                         }
-                        attribute("contentDescription", "Preview")
+                        attribute("contentDescription", theme?.imageDescription ?: "Preview")
                         attribute("adjustViewBounds", "true")
                         attribute("scaleType", listOf("centerInside", "fitCenter", "centerCrop").random(random))
                         attribute("minHeight", "${random.nextInt(32, 97)}dp")
@@ -409,10 +442,10 @@ internal object JunkLayoutComposer {
                     }
                     else -> {
                         attribute("minHeight", if (type == "View") "${random.nextInt(2, 13)}dp" else "${random.nextInt(24, 65)}dp")
-                        attribute("background", backgrounds.random(random))
+                        attribute("background", (theme?.backgrounds ?: backgrounds).random(random))
                     }
                 }
-                if (random.nextInt(4) == 0) attribute("padding", "${random.nextInt(2, 13)}dp")
+                if (random.nextInt(4) == 0) attribute("padding", if (theme != null) "${theme.widgetPaddingDp}dp" else "${random.nextInt(2, 13)}dp")
                 if (random.nextInt(10) == 0) {
                     val use = if (type in controls) CONTROL else SURFACE
                     optionalResource(this, "background", "drawable", use)
@@ -423,7 +456,9 @@ internal object JunkLayoutComposer {
 
         private fun label(): String {
             if (random.nextInt(4) == 0) pool.request("string", random)?.let { return "@string/$it" }
-            return labels.random(random) + if (random.nextBoolean()) " ${qualifiers.random(random)}" else ""
+            val labelPool = theme?.labels ?: labels
+            val qualifierPool = theme?.qualifiers ?: qualifiers
+            return labelPool.random(random) + if (random.nextBoolean()) " ${qualifierPool.random(random)}" else ""
         }
 
         private fun optionalResource(node: Node, attribute: String, type: String, use: JunkDrawableUse = SURFACE): Boolean {
@@ -514,6 +549,7 @@ internal object JunkLayoutComposer {
 
     private val containers = listOf("LinearLayout", "FrameLayout", "RelativeLayout", "GridLayout", "ScrollView")
     private val controls = setOf("Button", "CheckBox", "Switch", "ToggleButton", "EditText", "SeekBar", "RadioButton")
+    private val defaultRangeModes = listOf("Clamp", "Rescale", "Wrap")
     private val sliderSettingLabels = listOf("Adjustment limit", "Step size", "Fine tuning", "Tolerance")
     private val switchSettingLabels = listOf("Use last value", "Restore defaults at startup", "Enable fine tuning")
     private val labels = listOf("Overview", "Details", "Available items", "Review", "Continue", "Summary", "Options", "Recent entries", "Preferences", "Selection")
