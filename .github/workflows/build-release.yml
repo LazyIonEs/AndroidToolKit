@@ -56,11 +56,11 @@ jobs:
 
       - name: Package Release Distribution (Linux)
         if: runner.os == 'Linux'
-        run: xvfb-run -a ./gradlew packageReleaseDistributionForCurrentOS --no-daemon --stacktrace '-Dorg.gradle.jvmargs=-Xmx4096M -Dfile.encoding=UTF-8 -Dkotlin.daemon.jvm.options=-Xmx2048M'
+        run: xvfb-run -a ./gradlew packageReleaseDistributionForCurrentOS
 
       - name: Package Release Distribution
         if: runner.os != 'Linux'
-        run: ./gradlew packageReleaseDistributionForCurrentOS --no-daemon --stacktrace '-Dorg.gradle.jvmargs=-Xmx4096M -Dfile.encoding=UTF-8 -Dkotlin.daemon.jvm.options=-Xmx2048M'
+        run: ./gradlew packageReleaseDistributionForCurrentOS
 
       - name: Stage Release Artifacts
         shell: bash
