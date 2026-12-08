@@ -1,10 +1,9 @@
-@file:OptIn(
-    ExperimentalMaterial3Api::class,
-    ExperimentalMaterial3ExpressiveApi::class
-)
+@file:OptIn(ExperimentalMaterial3Api::class)
 
 package org.tool.kit.feature.apk
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -21,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -55,6 +55,16 @@ internal fun ApkCopyButton(
             Icon(Icons.Outlined.ContentCopy, label, Modifier.size(20.dp))
         }
     }
+}
+
+/** Vertical divider separating two actions on the same row, styled like Pixel Settings two-target rows. */
+@Composable
+internal fun ApkActionDivider(modifier: Modifier = Modifier) {
+    VerticalDivider(
+        modifier = Modifier.padding(horizontal = 4.dp).then(modifier).height(24.dp),
+        thickness = 2.dp,
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
 }
 
 @Composable

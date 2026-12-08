@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
@@ -249,6 +250,93 @@ class ApkInformationPolishUiTest {
             val pixels = bars[0].captureToImage().toPixelMap()
             val track = pixels[(pixels.width * .85f).toInt(), pixels.height / 2]
             assertNotEquals(background.toArgb(), track.toArgb(), "The unfilled track must not disappear into the card")
+        }
+    }
+
+    @Test fun selectedTabTextColorDiffersFromUnselectedTabsInBothThemes() = runDesktopComposeUiTest(width = 800, height = 600) {
+        var dark by mutableStateOf(false)
+        var inputFile by mutableStateOf("/test-light.apk")
+        var surface = Color.Unspecified
+        var primary = Color.Unspecified
+        var unselected = Color.Unspecified
+        setContent {
+            AppTheme(dark) {
+                val scheme = MaterialTheme.colorScheme
+                SideEffect {
+                    surface = scheme.surface
+                    primary = scheme.primary
+                    unselected = scheme.onSurfaceVariant.copy(alpha = 0.76f).compositeOver(scheme.surface)
+                }
+                ApkInformationScreen(
+                    ApkInformationUiState(ApkInformationPhase.Result, inputFile, sample),
+                    dark,
+                    {},
+                    {},
+                    false,
+                    target
+                )
+            }
+        }
+        fun colorDistanceSq(a: Color, b: Color): Float {
+            val dr = a.red - b.red
+            val dg = a.green - b.green
+            val db = a.blue - b.blue
+            return dr * dr + dg * dg + db * db
+        }
+        fun peakTabTextColor(index: Int): Color {
+            val pixels = onNodeWithTag("apk-tab-$index").captureToImage().toPixelMap()
+            val minY = (pixels.height * 0.15f).toInt()
+            val maxY = (pixels.height * 0.75f).toInt()
+            var peak = surface
+            var maxDist = -1f
+            for (y in minY..maxY) {
+                for (x in 0 until pixels.width) {
+                    val pixel = pixels[x, y]
+                    val dist = colorDistanceSq(pixel, surface)
+                    if (dist > maxDist) {
+                        maxDist = dist
+                        peak = pixel
+                    }
+                }
+            }
+            return peak
+        }
+
+        for (theme in listOf(false, true)) {
+            runOnIdle {
+                dark = theme
+                inputFile = if (theme) "/test-dark.apk" else "/test-light.apk"
+            }
+            mainClock.advanceTimeBy(500)
+            waitForIdle()
+
+            val initialSelected = peakTabTextColor(0)
+            val initialUnselected = peakTabTextColor(1)
+            assertNotEquals(initialSelected.toArgb(), initialUnselected.toArgb())
+            assertTrue(
+                colorDistanceSq(initialSelected, primary) < colorDistanceSq(initialSelected, unselected),
+                "Selected tab 0 text color should be closer to primary (theme dark=$theme)"
+            )
+            assertTrue(
+                colorDistanceSq(initialUnselected, unselected) < colorDistanceSq(initialUnselected, primary),
+                "Unselected tab 1 text color should be closer to unselected color (theme dark=$theme)"
+            )
+
+            onNodeWithTag("apk-tab-1").performClick()
+            mainClock.advanceTimeBy(500)
+            waitForIdle()
+
+            val swappedUnselected = peakTabTextColor(0)
+            val swappedSelected = peakTabTextColor(1)
+            assertNotEquals(swappedSelected.toArgb(), swappedUnselected.toArgb())
+            assertTrue(
+                colorDistanceSq(swappedSelected, primary) < colorDistanceSq(swappedSelected, unselected),
+                "Selected tab 1 text color should be closer to primary (theme dark=$theme)"
+            )
+            assertTrue(
+                colorDistanceSq(swappedUnselected, unselected) < colorDistanceSq(swappedUnselected, primary),
+                "Unselected tab 0 text color should be closer to unselected color (theme dark=$theme)"
+            )
         }
     }
 }

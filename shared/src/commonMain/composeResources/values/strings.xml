@@ -521,6 +521,7 @@
     <string name="apk_info_expand_details">Expand details</string>
     <string name="apk_info_collapse_details">Collapse details</string>
     <string name="apk_info_original_size">Original size</string>
+    <string name="apk_info_compressed_size">Compressed size</string>
     <string name="apk_info_archive_size">Size in APK</string>
     <string name="apk_info_component_name">Full class name</string>
     <string name="apk_info_process">Process</string>

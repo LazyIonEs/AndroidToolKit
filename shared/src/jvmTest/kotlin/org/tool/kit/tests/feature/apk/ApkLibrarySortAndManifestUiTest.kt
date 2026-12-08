@@ -7,6 +7,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -245,9 +248,23 @@ class ApkLibrarySortAndManifestUiTest {
         }
         onNodeWithTag("apk-open-Package").performClick()
         onNodeWithTag("apk-file-preview-res/drawable/icon.png").assertIsDisplayed()
+        onNodeWithTag("apk-file-action-divider-res/drawable/icon.png", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("apk-file-preview-res/layout/activity_main.xml").assertIsDisplayed()
+        onNodeWithTag("apk-file-action-divider-res/layout/activity_main.xml", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("apk-file-preview-res/drawable/bg.9.png").assertDoesNotExist()
+        onNodeWithTag("apk-file-action-divider-res/drawable/bg.9.png", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("apk-file-preview-classes.dex").assertDoesNotExist()
+        onNodeWithTag("apk-file-action-divider-classes.dex", useUnmergedTree = true).assertDoesNotExist()
+
+        val previewBounds = onNodeWithTag("apk-file-preview-res/drawable/icon.png").getUnclippedBoundsInRoot()
+        val dividerBounds = onNodeWithTag("apk-file-action-divider-res/drawable/icon.png", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val copyBounds = onNode(
+            hasContentDescription("复制res/drawable/icon.png") and
+                hasAnyAncestor(hasTestTag("apk-file-res/drawable/icon.png"))
+        ).getUnclippedBoundsInRoot()
+        assertTrue(previewBounds.right < dividerBounds.left)
+        assertTrue(dividerBounds.right < copyBounds.left)
 
         // Row click still copies the path instead of opening preview.
         onNodeWithTag("apk-file-res/drawable/icon.png").performClick()

@@ -522,6 +522,7 @@
     <string name="apk_info_expand_details">展开详情</string>
     <string name="apk_info_collapse_details">收起详情</string>
     <string name="apk_info_original_size">原始大小</string>
+    <string name="apk_info_compressed_size">压缩后大小</string>
     <string name="apk_info_archive_size">包内大小</string>
     <string name="apk_info_component_name">完整类名</string>
     <string name="apk_info_process">运行进程</string>

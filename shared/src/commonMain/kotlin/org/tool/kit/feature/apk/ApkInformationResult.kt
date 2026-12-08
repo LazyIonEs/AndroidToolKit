@@ -1,8 +1,3 @@
-@file:OptIn(
-    ExperimentalMaterial3Api::class,
-    ExperimentalMaterial3ExpressiveApi::class
-)
-
 package org.tool.kit.feature.apk
 
 import androidx.compose.foundation.Image
@@ -24,8 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Fingerprint
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -156,8 +149,10 @@ internal fun ApkInformationResult(
                         text = {
                             Text(title + (counts[index]?.let { " $it" } ?: ""),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis)
-                        })
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
                 }
             }
             ApkPageMotion(
@@ -382,7 +377,9 @@ internal fun ApkCopyField(
     value: String,
     onCopy: (String) -> Unit,
     modifier: Modifier = Modifier,
-    technical: Boolean = false
+    technical: Boolean = false,
+    secondaryActionDividerModifier: Modifier = Modifier,
+    secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     Surface(
         onClick = { onCopy(value) },
@@ -408,11 +405,17 @@ internal fun ApkCopyField(
                     fontFamily = if (technical) FontFamily.Monospace else FontFamily.Default
                 )
             }
-            ApkCopyButton(
-                stringResource(Res.string.apk_info_copy, label),
-                { onCopy(value) },
-                value.isNotBlank()
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ApkCopyButton(
+                    stringResource(Res.string.apk_info_copy, label),
+                    { onCopy(value) },
+                    value.isNotBlank()
+                )
+                if (secondaryAction != null) {
+                    ApkActionDivider(secondaryActionDividerModifier)
+                    secondaryAction()
+                }
+            }
         }
     }
 }
