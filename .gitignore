@@ -27,7 +27,6 @@ captures
 
 # Rust
 rust/target/
-rust/Cargo.lock
 rust/src/lut.inc
 
 # Compose Resources (generated)

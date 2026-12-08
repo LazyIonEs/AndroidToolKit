@@ -1,0 +1,4 @@
+[env]
+# MSVC defaults to legacy C; libdeflate-sys >= 1.27 requires C11 <stdatomic.h>.
+CFLAGS_x86_64_pc_windows_msvc = "/std:c11 /experimental:c11atomics"
+CFLAGS_aarch64_pc_windows_msvc = "/std:c11 /experimental:c11atomics"
