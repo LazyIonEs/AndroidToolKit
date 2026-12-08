@@ -47,12 +47,6 @@ jobs:
       - name: Setup Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Setup Rust Cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust -> target
-          key: ${{ matrix.name }}
-
       - name: Install Linux Dependencies
         if: runner.os == 'Linux'
         run: |
