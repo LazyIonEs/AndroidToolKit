@@ -44,8 +44,8 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Setup Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
+#      - name: Setup Rust Toolchain
+#        uses: dtolnay/rust-toolchain@stable
 
       - name: Install Linux Dependencies
         if: runner.os == 'Linux'
