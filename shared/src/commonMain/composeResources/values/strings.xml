@@ -157,6 +157,16 @@
     <string name="junk_package_name">Package Name</string>
     <string name="suffix">Suffix</string>
     <string name="start_generating">Start Generating</string>
+    <string name="aar_manifest_activity_limit">Manifest Activity Limit</string>
+    <string name="aar_manifest_activity_limit_all">All</string>
+    <string name="aar_manifest_activity_limit_jitter">±10% jitter</string>
+    <string name="aar_manifest_activity_limit_jitter_range">±10% jitter (%1$d–%2$d)</string>
+    <string name="aar_manifest_activity_limit_all_hint">Register all units as Activities</string>
+    <string name="junk_usage_guide">Usage Guide</string>
+    <string name="junk_usage_guide_title">Junk Code Generation &amp; Host Config Guide</string>
+    <string name="junk_copy_host_proguard">Copy Host ProGuard Rules</string>
+    <string name="junk_copy_host_proguard_done">Copied Host ProGuard Rules</string>
+    <string name="junk_usage_guide_close">Close</string>
 
     <string name="apk_signature">APK Signature</string>
     <string name="signature_suffix">Signature Suffix</string>

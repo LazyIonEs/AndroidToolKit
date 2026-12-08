@@ -58,7 +58,11 @@ internal class JunkResourcePool(
         val compatible = use?.let { namesByUse.getOrPut(type to it) { mutableListOf() } } ?: pool
         requests[type] = requests.getValue(type) + 1
         if (total < budget.total && pool.size < limits.getValue(type) && random.nextDouble() < budget.newResourceProbability) {
-            val name = "${prefix}pool_${type}_${pool.size}"
+            val name = if (resourceTypeProfile?.usesObfuscationFriendlyPackaging == true) {
+                JunkV34Naming.resourcePoolEntryName(prefix, type, pool.size, random)
+            } else {
+                "${prefix}pool_${type}_${pool.size}"
+            }
             val content = render(type, name, random, use)
             val known = namesByContent[type]
             known?.get(content)?.let { existing -> return reuse(type, existing) }
@@ -100,40 +104,41 @@ internal class JunkResourcePool(
             extraValueXml += xml
         }
         fun emitTypedEntries(typeIdx: Int, count: Int, tag: String, disjointDimens: Boolean) {
+            val kind = if (profile.usesObfuscationFriendlyPackaging) "val" else "cfg"
             when (typeIdx) {
                 0 -> repeat(count) { idx ->
-                    val name = "${prefix}cfg_${tag}int_$idx"
+                    val name = "${prefix}${kind}_${tag}int_$idx"
                     record("integer", name, "<integer name=\"$name\">${random.nextInt(1, 10000)}</integer>")
                 }
                 1 -> repeat(count) { idx ->
-                    val name = "${prefix}cfg_${tag}bool_$idx"
+                    val name = "${prefix}${kind}_${tag}bool_$idx"
                     record("bool", name, "<bool name=\"$name\">${random.nextBoolean()}</bool>")
                 }
                 2 -> repeat(count) { idx ->
-                    val name = "${prefix}cfg_${tag}frac_$idx"
+                    val name = "${prefix}${kind}_${tag}frac_$idx"
                     record("fraction", name, "<fraction name=\"$name\">${random.nextInt(1, 100)}%</fraction>")
                 }
                 3 -> repeat(count) { idx ->
-                    val name = "${prefix}cfg_${tag}dim_$idx"
+                    val name = "${prefix}${kind}_${tag}dim_$idx"
                     val dp = if (disjointDimens) 100 + profile.id * 4 + (idx and 3) else random.nextInt(4, 96)
                     record("dimen", name, "<dimen name=\"$name\">${dp}dp</dimen>")
                 }
                 4 -> repeat(count) { idx ->
-                    val name = "${prefix}cfg_${tag}arr_$idx"
+                    val name = "${prefix}${kind}_${tag}arr_$idx"
                     val a = random.nextInt(1, 50)
                     val b = random.nextInt(51, 100)
                     record("array", name, "<integer-array name=\"$name\"><item>$a</item><item>$b</item></integer-array>")
                 }
                 5 -> repeat(count) { idx ->
-                    val name = "${prefix}cfg_${tag}clr_$idx"
+                    val name = "${prefix}${kind}_${tag}clr_$idx"
                     record("color", name, "<color name=\"$name\">#${"%06X".format(random.nextInt(0x1000000))}</color>")
                 }
                 6 -> repeat(count) { idx ->
-                    val name = "${prefix}cfg_${tag}plu_$idx"
+                    val name = "${prefix}${kind}_${tag}plu_$idx"
                     record("plurals", name, "<plurals name=\"$name\"><item quantity=\"one\">1</item><item quantity=\"other\">${random.nextInt(2, 9999)}</item></plurals>")
                 }
                 else -> repeat(count) { idx ->
-                    val name = "${prefix}cfg_${tag}sty_$idx"
+                    val name = "${prefix}${kind}_${tag}sty_$idx"
                     record("style", name, "<style name=\"$name\" />")
                 }
             }
@@ -173,7 +178,12 @@ internal class JunkResourcePool(
     @Synchronized
     fun finish() {
         val strings = groupedStrings?.takeIf { it.isNotEmpty() } ?: return
-        writeFile(File(workspace, "res/values/${prefix}pool_strings.xml"), buildString {
+        val fileName = if (resourceTypeProfile?.usesObfuscationFriendlyPackaging == true) {
+            "${prefix}strings_bundle.xml"
+        } else {
+            "${prefix}pool_strings.xml"
+        }
+        writeFile(File(workspace, "res/values/$fileName"), buildString {
             append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n")
             strings.forEach { append("    ").append(it).append('\n') }
             extraValueXml.forEach { append("    ").append(it).append('\n') }

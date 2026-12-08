@@ -39,7 +39,17 @@ class JvmJunkCodeDataSource(
             val context = currentCoroutineContext()
             val defaults = policy ?: JunkGenerationPolicy(seed = random.nextLong())
             val seeded = request.seed?.let { defaults.copy(seed = it) } ?: defaults
-            val runPolicy = if (strategy == null) seeded else seeded.copy(includeDtoStringAdapters = false, includeDtoComparison = false)
+            val runPolicy = if (strategy == null) {
+                seeded
+            } else {
+                seeded.copy(
+                    includeDtoStringAdapters = false,
+                    includeDtoComparison = false,
+                    consumerKeepMode = strategy.consumerKeepMode,
+                    manifestActivityLimit = strategy.manifestActivityLimit,
+                    keepUnusedResources = strategy.keepUnusedResources,
+                )
+            }
             logger.info {
                 "开始生成垃圾代码: mode=${request.configuration::class.simpleName}, outputPath=${request.outputPath}, seed=${runPolicy.seed}"
             }

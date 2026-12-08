@@ -25,13 +25,15 @@ class JunkCodeViewModelTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { f.effects.effects.toList(events) }
         try {
             runCurrent()
+            assertEquals(JunkManifestActivityLimit.UP_TO_128, f.vm.uiState.value.manifestActivityLimit)
             listOf(OutputPathChanged(" output "), PackageNameChanged("com.fixture"), SuffixChanged("a.b"),
+                ManifestActivityLimitChanged(JunkManifestActivityLimit.UP_TO_256),
                 MinimumSizeChanged("017.45"), MaximumSizeChanged("22.45"), ResPrefixChanged(" prefix ")).forEach(f.vm::onIntent)
             runCurrent(); f.vm.onIntent(Submit); f.vm.onIntent(Submit)
             assertTrue(f.vm.uiState.value.busy)
             assertEquals(GenerateJunkCodeRequest(" output ",
                 JunkConfiguration.SingleBySize("com.fixture.a.b", JunkAarSizeRange(17_500_000, 22_500_000), " prefix "),
-                strategy = JunkGenerationStrategy()), f.requests.single())
+                strategy = JunkGenerationStrategy(manifestActivityLimit = JunkManifestActivityLimit.UP_TO_256)), f.requests.single())
             listOf(ModeChanged(JunkMode.MULTI), OutputDirChanged(" batch "), AarCountChanged("2"),
                 MinimumSizeChanged("0.5"), MaximumSizeChanged("1.25")).forEach(f.vm::onIntent)
             f.pending.single().complete(GeneratedJunkCode("original-single.aar", listOf("original-single.aar"), 12345)); runCurrent(); f.vm.uiState.first { !it.busy }
@@ -40,7 +42,7 @@ class JunkCodeViewModelTest {
             assertEquals(UiMessage.Text(getString(Res.string.build_end, "0.0 MB")), events.single().snackbar.message)
             f.vm.onIntent(Submit)
             assertEquals(JunkConfiguration.MultiBySize(" batch ", 2, JunkAarSizeRange(500_000, 1_300_000)), f.requests.last().configuration)
-            assertEquals(JunkGenerationStrategy(), f.requests.last().strategy)
+            assertEquals(JunkGenerationStrategy(manifestActivityLimit = JunkManifestActivityLimit.UP_TO_256), f.requests.last().strategy)
             assertEquals("17.5", f.vm.uiState.value.single.size.minimumMb)
             assertEquals("1.3", f.vm.uiState.value.multi.size.maximumMb)
             assertEquals("1.0–2.6 MB", f.vm.uiState.value.estimatedSize)

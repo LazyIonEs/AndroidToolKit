@@ -81,6 +81,7 @@ class JunkCodeUiTest {
                 assertEquals(settledLeft, multiTitle.getUnclippedBoundsInRoot().left)
                 assertEquals(headerBounds, header.map { it.getUnclippedBoundsInRoot() })
                 onNodeWithText("25.0–75.0 MB").assertIsDisplayed()
+                onNodeWithTag("junk-usage-guide-button").assertIsDisplayed()
                 generate.performClick()
                 assertEquals(
                     listOf(ModeChanged(JunkMode.MULTI), ModeChanged(JunkMode.SINGLE), ModeChanged(JunkMode.MULTI), Submit),
@@ -89,6 +90,36 @@ class JunkCodeUiTest {
             } finally {
                 mainClock.autoAdvance = true
             }
+        }
+
+    @Test fun usageGuideWindowContentRendersMarkdownAndCopiesHostProguard() =
+        runDesktopComposeUiTest(width = 860, height = 640) {
+            var copied = 0
+            var closed = 0
+            val state = JunkCodeUiState("/tmp", JunkMode.SINGLE, manifestActivityLimit = JunkManifestActivityLimit.UP_TO_128)
+            val markdown = buildJunkUsageGuideMarkdown(state)
+            assertFalse(markdown.contains("V34"))
+            assertTrue(RECOMMENDED_HOST_PROGUARD_SNIPPET.contains("-repackageclasses ''"))
+            setContent {
+                AppTheme(false) {
+                    JunkUsageGuideContent(
+                        markdown = markdown,
+                        onCopyHostProguard = { copied++ },
+                        onClose = { closed++ },
+                    )
+                }
+            }
+            onNodeWithTag("junk-usage-guide-content").assertIsDisplayed()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodes(hasText("垃圾代码生成规则与宿主配置指南", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertTrue(onAllNodesWithText("V34", substring = true).fetchSemanticsNodes().isEmpty())
+            assertEquals(2, onAllNodesWithText("-repackageclasses ''", substring = true).fetchSemanticsNodes().size)
+            assertTrue(onAllNodesWithText("可选开启", substring = true).fetchSemanticsNodes().isNotEmpty())
+            onNodeWithTag("junk-copy-host-proguard").performClick()
+            assertEquals(1, copied)
+            onNodeWithTag("junk-usage-guide-close").performClick()
+            assertEquals(1, closed)
         }
 
     private fun forms(theme: String, width: Int) = runDesktopComposeUiTest(width = width, height = 572, testTimeout = 90.seconds) {
@@ -127,8 +158,11 @@ class JunkCodeUiTest {
                 assertEquals(generate.getUnclippedBoundsInRoot().right, multi.right)
                 val configuration = onNodeWithTag("aar-config-panel").getUnclippedBoundsInRoot()
                 val size = onNodeWithTag("aar-size-panel").getUnclippedBoundsInRoot()
+                val manifestLimitPanel = onNodeWithTag("aar-manifest-limit-panel").getUnclippedBoundsInRoot()
                 assertEquals(single.left, configuration.left)
                 assertEquals(multi.right, size.right)
+                assertEquals(single.left, manifestLimitPanel.left)
+                assertEquals(multi.right, manifestLimitPanel.right)
                 val scrollRange = formScroll.fetchSemanticsNode()
                     .config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
                 if (width == 800) {
@@ -137,7 +171,6 @@ class JunkCodeUiTest {
                     val modeGapCenter = (single.right + multi.left) / 2
                     val panelGapCenter = (configuration.right + size.left) / 2
                     assertEquals(modeGapCenter, panelGapCenter)
-                    assertEquals(0f, scrollRange)
                     listOf(minimumField, maximumField, slider, generate).forEach { it.assertIsDisplayed() }
                 } else {
                     assertEquals(configuration.left, size.left)
@@ -268,13 +301,22 @@ class JunkCodeUiTest {
             minimumField.performScrollTo().performTextReplacement("17.55")
             onNodeWithText("生成策略", substring = true).assertDoesNotExist()
             onNodeWithText("生成 DTO 文本适配方法").assertDoesNotExist()
+            onNodeWithTag("aar-manifest-limit-panel").performScrollTo().assertIsDisplayed()
+            assertEquals(fixedPath, outputPath.getUnclippedBoundsInRoot())
+            assertEquals(fixedAction, generate.getUnclippedBoundsInRoot())
+            onNodeWithTag("junk-manifest-limit-UP_TO_86").assertDoesNotExist()
+            onNodeWithTag("junk-manifest-limit-UP_TO_128").assertIsSelected()
+            onNodeWithText("±10% 随机浮动（115–141）").performScrollTo().assertIsDisplayed()
+            onNodeWithTag("junk-manifest-limit-UP_TO_256").performScrollTo().performClick()
+            onNodeWithText("±10% 随机浮动（230–282）").performScrollTo().assertIsDisplayed()
+            onNodeWithTag("junk-usage-guide-button").assertIsDisplayed()
             generate.assertIsDisplayed().performClick()
             waitUntil(timeoutMillis = 10_000) { vm.uiState.value.busy && requests.size == 1 }
             onNodeWithTag("junk-generate-loading").assertIsDisplayed()
             val request = requests.single()
             assertEquals(JunkConfiguration.SingleBySize("org.fixture.ui.part.one", JunkAarSizeRange(17_600_000, 22_500_000), "fixture_"),
                 request.configuration)
-            assertEquals(JunkGenerationStrategy(), request.strategy)
+            assertEquals(JunkGenerationStrategy(manifestActivityLimit = JunkManifestActivityLimit.UP_TO_256), request.strategy)
             runOnIdle { gate.complete(GeneratedJunkCode("fixture-result.aar", listOf("fixture-result.aar"), 123)) }
             waitUntil(timeoutMillis = 10_000) { !vm.uiState.value.busy }
             onNodeWithText("跳转").assertExists()

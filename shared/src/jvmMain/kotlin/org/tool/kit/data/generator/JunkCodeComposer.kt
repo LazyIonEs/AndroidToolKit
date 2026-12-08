@@ -17,7 +17,8 @@ internal data class JunkCodeUnit(
     val activityName: String,
     val layoutName: String,
     val seed: Long,
-    val sharedHelpers: List<String>
+    val sharedHelpers: List<String>,
+    val isManifestActivity: Boolean = true,
 )
 
 internal data class JunkComposedUnit(
@@ -83,8 +84,12 @@ internal object JunkCodeComposer {
         val base = unit.activityName.substringBeforeLast('/')
         val unitIdentity = unit.activityName.substringAfterLast('/')
         fun name(role: Role): String {
-            val depth = random.nextInt(3)
-            val path = (0 until depth).joinToString("") { "/p${random.nextInt(17)}" }
+            val path = if (policy.profile?.usesObfuscationFriendlyPackaging == true) {
+                JunkV34Naming.composerSubpackage(random)
+            } else {
+                val depth = random.nextInt(3)
+                (0 until depth).joinToString("") { "/p${random.nextInt(17)}" }
+            }
             return "$base$path/${role.name.lowercase().replaceFirstChar(Char::uppercase)}${unitIdentity}_${nodes.size}"
         }
         // One ordinary object ensures that every Activity has a real, typed helper call.
@@ -92,19 +97,22 @@ internal object JunkCodeComposer {
             Roles.MODELS -> listOf(Role.DTO, Role.CONVERTER)
             Roles.RULES -> listOf(Role.VALIDATOR, Role.INTERFACE)
             Roles.COLLECTIONS -> listOf(Role.COLLECTION, Role.UTILITY)
-            Roles.CONFIGURATION -> listOf(Role.CONFIG, Role.VIEW)
+            Roles.CONFIGURATION -> if (unit.isManifestActivity) listOf(Role.CONFIG, Role.VIEW) else listOf(Role.CONFIG, Role.UTILITY)
             null -> listOf(Role.UTILITY)
         }
         if (associatedCount > 0) {
             val first = preferredRoles.first()
             nodes += Node(name(first), first)
         }
-        val fragmentCount = if (policy.enableFragments) {
+        val fragmentCount = if (policy.enableFragments && unit.isManifestActivity) {
             random.nextInt(0, minOf(policy.maxFragmentsPerActivity, (associatedCount - nodes.size).coerceAtLeast(0)) + 1)
         } else 0
         repeat(fragmentCount) { nodes += Node(name(Role.FRAGMENT), Role.FRAGMENT) }
-        val candidates = listOf(Role.UTILITY, Role.DTO, Role.CONVERTER, Role.VALIDATOR,
-            Role.COLLECTION, Role.CONFIG, Role.VIEW, Role.INTERFACE)
+        val candidates = if (unit.isManifestActivity) {
+            listOf(Role.UTILITY, Role.DTO, Role.CONVERTER, Role.VALIDATOR, Role.COLLECTION, Role.CONFIG, Role.VIEW, Role.INTERFACE)
+        } else {
+            listOf(Role.UTILITY, Role.DTO, Role.CONVERTER, Role.VALIDATOR, Role.COLLECTION, Role.CONFIG, Role.INTERFACE)
+        }
         val weights = candidates.associateWith { role ->
             val baseWeight = policy.associatedRoleWeights[role.label] ?: 0
             if (policy.profile != null && role in preferredRoles) baseWeight * 6 else baseWeight
@@ -147,7 +155,11 @@ internal object JunkCodeComposer {
                     graph?.dependencies?.get(node).orEmpty())
             })
         }
-        publish(unit.activityName, "activity", activity(unit, resourceNamespace, nodes, random, policy, graph, sharedProgram))
+        if (unit.isManifestActivity) {
+            publish(unit.activityName, "activity", activity(unit, resourceNamespace, nodes, random, policy, graph, sharedProgram))
+        } else {
+            publish(unit.activityName, "unit", plainUnitClass(unit, nodes, random, policy, graph, sharedProgram))
+        }
         return JunkComposedUnit(classes, roles, nodes.filter { it.role == Role.VIEW }.map { it.name.replace('/', '.') }, fragmentCount)
     }
 
@@ -421,6 +433,48 @@ internal object JunkCodeComposer {
             mandatory++
         }
         extraMethods(writer, unit.activityName, random, policy, legacyHelpers.randomOrNull(random), mandatory)
+        return finish(writer)
+    }
+
+    private fun plainUnitClass(
+        unit: JunkCodeUnit,
+        nodes: List<Node>,
+        random: Random,
+        policy: JunkGenerationPolicy,
+        graph: HelperGraph?,
+        sharedProgram: JunkSharedProgram?,
+    ): ByteArray {
+        val parent = "java/lang/Object"
+        val writer = newClass(unit.activityName, parent)
+        val state = policy.state
+        val fields = stateFields(writer, random, policy)
+        stateConstructor(writer, unit.activityName, parent, fields, random, policy)
+        val helpers = graph?.roots ?: nodes.filter { it.role in ordinaryRoles }.shuffled(random)
+        val legacyHelpers = if (sharedProgram == null) unit.sharedHelpers else emptyList()
+        calculate(writer, unit.activityName, random, policy, legacyHelpers.randomOrNull(random), sharedProgram)
+        writer.method(ACC_PUBLIC, "execute", "(I)I") {
+            val contextSlot = 2
+            val scratchSlot = 3
+            storeCalculationContext(unit.activityName, policy, contextSlot)
+            visitVarInsn(ALOAD, 0)
+            visitVarInsn(ALOAD, 0)
+            visitVarInsn(ILOAD, 1)
+            invokeCalculation(unit.activityName, policy, contextSlot = contextSlot, scratchSlot = scratchSlot)
+            writeState(unit.activityName, state)
+            val roots = if (graph != null || helpers.isEmpty()) helpers else helpers.take(random.nextInt(1, minOf(helpers.size, 3) + 1))
+            roots.forEach { helper ->
+                visitVarInsn(ALOAD, 0)
+                newObject(helper.name)
+                visitVarInsn(ALOAD, 0)
+                readState(unit.activityName, state)
+                invokeCalculation(helper.contract ?: helper.name, policy, helper.contract != null, contextSlot, scratchSlot)
+                writeState(unit.activityName, state)
+            }
+            visitVarInsn(ALOAD, 0)
+            readState(unit.activityName, state)
+            visitInsn(IRETURN)
+        }
+        extraMethods(writer, unit.activityName, random, policy, legacyHelpers.randomOrNull(random), mandatory = 2)
         return finish(writer)
     }
 

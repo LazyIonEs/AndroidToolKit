@@ -107,6 +107,7 @@ data class JunkCodeUiState(
     val mode: JunkMode,
     val single: SingleJunkForm = SingleJunkForm(),
     val multi: MultiJunkForm = MultiJunkForm(),
+    val manifestActivityLimit: JunkManifestActivityLimit = JunkManifestActivityLimit.UP_TO_128,
     val estimatedSize: String = "",
     val outputValidation: JunkOutputCheck = JunkOutputCheck(),
     val busy: Boolean = false,
@@ -115,6 +116,7 @@ data class JunkCodeUiState(
 sealed interface JunkCodeIntent {
     data class OutputPathChanged(val value: String) : JunkCodeIntent
     data class ModeChanged(val value: JunkMode) : JunkCodeIntent
+    data class ManifestActivityLimitChanged(val value: JunkManifestActivityLimit) : JunkCodeIntent
     data class PackageNameChanged(val value: String) : JunkCodeIntent
     data class SuffixChanged(val value: String) : JunkCodeIntent
     data class ResPrefixChanged(val value: String) : JunkCodeIntent

@@ -10,6 +10,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.random.Random
 import org.tool.kit.domain.junk.JunkAarSizeRange
+import org.tool.kit.domain.junk.JunkConsumerKeepMode
+import org.tool.kit.domain.junk.JunkManifestActivityLimit
 
 private val projectIdPattern = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
@@ -26,6 +28,9 @@ internal data class JunkProject(
     val maximumSizeMb: JsonPrimitive? = null,
     val includeDtoStringAdapters: Boolean? = null,
     val includeDtoComparison: Boolean? = null,
+    val consumerKeepMode: JunkConsumerKeepMode? = null,
+    val manifestActivityLimit: JunkManifestActivityLimit? = null,
+    val keepUnusedResources: Boolean? = null,
 ) {
     fun sizeRange(): JunkAarSizeRange? {
         if (minimumSizeMb == null && maximumSizeMb == null) return null
@@ -138,7 +143,10 @@ internal object JunkProjectGenerator {
         val policy = JunkGenerationPolicy(seed = requireNotNull(project.seed).toLong(),
             profile = JunkGenerationProfile(requireNotNull(project.profileId), version),
             includeDtoStringAdapters = project.includeDtoStringAdapters == true,
-            includeDtoComparison = project.includeDtoComparison == true)
+            includeDtoComparison = project.includeDtoComparison == true,
+            consumerKeepMode = project.consumerKeepMode,
+            manifestActivityLimit = project.manifestActivityLimit,
+            keepUnusedResources = project.keepUnusedResources == true)
         val archiveDir = work.resolve("archives/aar-${project.projectId}")
         fun generate(packageCount: Int, activityCount: Int, destination: File): JunkGeneratedArchive {
             val generator = AndroidJunkGenerator(work.path, destination.path, project.packageName, packageCount, activityCount,

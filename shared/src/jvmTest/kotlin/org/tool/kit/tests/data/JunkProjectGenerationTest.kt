@@ -30,6 +30,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -88,7 +89,10 @@ class JunkProjectGenerationTest {
             assertEquals(chosen.project, rebuilt.archives.single().project)
             assertContentEquals(chosen.file.readBytes(), rebuilt.archives.single().file.readBytes())
             ZipFile(chosen.file).use { archive ->
-                assertNull(archive.getEntry("proguard.txt"))
+                val proguard = assertNotNull(archive.getEntry("proguard.txt"))
+                val rules = archive.getInputStream(proguard).bufferedReader().use { it.readText() }
+                assertTrue(rules.contains("-keep,allowobfuscation class ${chosen.project.packageName}."))
+                assertFalse(rules.contains("class ${chosen.project.packageName}.**"))
                 val entry = archive.getEntry("toolkit-generation.json")
                 val metadata = Json.parseToJsonElement(archive.getInputStream(entry).bufferedReader().use { it.readText() }).jsonObject
                 assertEquals(chosen.project.profileId, metadata.getValue("profile").jsonObject.getValue("id").jsonPrimitive.int)

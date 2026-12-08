@@ -61,6 +61,9 @@ class JunkCodeViewModel(
                 preferences.change(PreferenceChange.JunkModeChanged(JunkPreference.valueOf(intent.value.name)))
                 setMode(intent.value)
             }
+            is JunkCodeIntent.ManifestActivityLimitChanged -> {
+                setState(_uiState.value.copy(manifestActivityLimit = intent.value))
+            }
             is JunkCodeIntent.OutputPathChanged -> {
                 setState(_uiState.value.copy(outputPath = intent.value))
                 output.validate(intent.value)
@@ -120,7 +123,11 @@ class JunkCodeViewModel(
             }
             return
         }
-        val request = GenerateJunkCodeRequest(state.outputPath, configuration, strategy = JunkGenerationStrategy())
+        val request = GenerateJunkCodeRequest(
+            state.outputPath,
+            configuration,
+            strategy = JunkGenerationStrategy(manifestActivityLimit = state.manifestActivityLimit),
+        )
         val id = ++operationId
         _uiState.update { it.copy(busy = true) }
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {

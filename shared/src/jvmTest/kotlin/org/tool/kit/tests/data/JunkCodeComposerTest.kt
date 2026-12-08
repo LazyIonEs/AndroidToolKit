@@ -1,6 +1,9 @@
 package org.tool.kit.tests.data
 
+import java.nio.file.Files
 import java.security.MessageDigest
+import java.util.jar.JarInputStream
+import java.util.zip.ZipFile
 import org.junit.Test
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassVisitor
@@ -17,6 +20,9 @@ import org.tool.kit.data.generator.JunkGenerationProfile.Input
 import org.tool.kit.data.generator.JunkGenerationProfile.Program
 import org.tool.kit.data.generator.JunkGenerationProfile.Roles
 import org.tool.kit.domain.junk.CURRENT_JUNK_GENERATOR_VERSION
+import org.tool.kit.domain.junk.JunkConsumerKeepMode
+import org.tool.kit.domain.junk.JunkGenerationStrategy
+import org.tool.kit.domain.junk.JunkManifestActivityLimit
 import kotlin.test.*
 
 /** JVM execution complements archive parsing; platform stubs do not replace device/inflate tests. */
@@ -1105,7 +1111,6 @@ class JunkCodeComposerTest {
     }
 
     @Test fun v33PeakBalancedTablePreservesInvariantsAndAvoidsStackedCollisions() {
-        assertEquals(33, CURRENT_JUNK_GENERATOR_VERSION)
         val comboRows = mutableListOf<Triple<JunkGenerationProfile, Set<Int>, Set<Int>>>()
         val famCounts = mutableMapOf<Int, Int>()
         val regTriples = mutableSetOf<Set<Int>>()
@@ -1181,6 +1186,104 @@ class JunkCodeComposerTest {
                     assertTrue(method.desc in allowedDescs, "Unexpected V33 step descriptor ${method.desc}")
                 }
             }
+        }
+    }
+
+    @Test fun v34ObfuscationFriendlyPackagingRespectsManifestCapAndIsolatesKeepRules() {
+        assertEquals(34, CURRENT_JUNK_GENERATOR_VERSION)
+        assertEquals(listOf(32, 64, 128, 256, 512, null), JunkManifestActivityLimit.entries.map { it.limit })
+        assertEquals(JunkManifestActivityLimit.UP_TO_128, JunkGenerationStrategy().manifestActivityLimit)
+        assertEquals(29..35, JunkManifestActivityLimit.UP_TO_32.jitterBounds(1000))
+        assertEquals(58..70, JunkManifestActivityLimit.UP_TO_64.jitterBounds(1000))
+        assertEquals(115..141, JunkManifestActivityLimit.UP_TO_128.jitterBounds(1000))
+        assertEquals(230..282, JunkManifestActivityLimit.UP_TO_256.jitterBounds(1000))
+        assertEquals(461..563, JunkManifestActivityLimit.UP_TO_512.jitterBounds(1000))
+        assertEquals(1000..1000, JunkManifestActivityLimit.ALL.jitterBounds(1000))
+
+        val tempRoot = Files.createTempDirectory("v34-packaging-test-").toFile()
+        try {
+            val profile34 = JunkGenerationProfile(136, 34)
+            assertTrue(profile34.usesObfuscationFriendlyPackaging)
+            assertEquals(JunkManifestActivityLimit.UP_TO_128, JunkGenerationPolicy(profile = profile34).resolvedManifestActivityLimit)
+            val policy34 = JunkGenerationPolicy(
+                seed = 3400L,
+                minAssociatedClasses = 2,
+                maxAssociatedClasses = 2,
+                minMethodsPerClass = 14,
+                maxMethodsPerClass = 14,
+                resources = JunkResourceBudget(total = 24, assets = 8, newResourceProbability = 1.0),
+                profile = profile34,
+            )
+            val aar = AndroidJunkGenerator(
+                tempRoot.resolve("work").path,
+                tempRoot.resolve("out").path,
+                "com.host.sameprefix",
+                200,
+                1,
+                "v34_",
+                policy34,
+                logReport = false,
+            ).startGenerate()
+
+            ZipFile(aar).use { zip ->
+                val proguard = zip.getEntry("proguard.txt")
+                assertNotNull(proguard, "V34 should embed proguard.txt by default")
+                val rules = zip.getInputStream(proguard).reader().readText()
+                assertTrue(rules.contains("-keep,allowobfuscation class com.host.sameprefix."))
+                assertFalse(rules.contains("class com.host.sameprefix.**"), "Must never keep host root package broadly: $rules")
+                assertFalse(rules.contains("-dontobfuscate") || rules.contains("-dontoptimize") || rules.contains("-dontshrink"))
+
+                val manifest = zip.getInputStream(zip.getEntry("AndroidManifest.xml")).reader().readText()
+                val activityCount = Regex("<activity ").findAll(manifest).count()
+                assertTrue(activityCount in 115..141, "Expected 128 ±10% manifest activities, got $activityCount")
+                assertFalse(manifest.contains("toolkitres"), "Manifest package should avoid toolkitres pattern: $manifest")
+
+                val entries = zip.entries().asSequence().map { it.name }.toList()
+                val layoutEntries = entries.filter { it.startsWith("res/layout/") }
+                assertEquals(activityCount, layoutEntries.size)
+                assertTrue(entries.none { "pool_assets" in it || "pool_strings" in it })
+
+                var plainUnits = 0
+                JarInputStream(zip.getInputStream(zip.getEntry("classes.jar"))).use { jar ->
+                    while (true) {
+                        val entry = jar.nextJarEntry ?: break
+                        if (!entry.name.endsWith(".class")) continue
+                        assertFalse(entry.name.contains("/p00_") || entry.name.contains("/generated"), entry.name)
+                        val node = ClassNode()
+                        ClassReader(jar.readBytes()).accept(node, 0)
+                        for (method in node.methods) {
+                            if (method.access and ACC_ABSTRACT == 0) {
+                                Analyzer(BasicVerifier()).analyze(node.name, method)
+                            }
+                        }
+                        if (node.superName == "java/lang/Object" && node.methods.any { it.name == "execute" && it.desc == "(I)I" }) {
+                            plainUnits++
+                        }
+                    }
+                }
+                assertTrue(plainUnits >= 50, "Non-manifest units should become plain Object classes with execute(I)I, got $plainUnits")
+            }
+
+            val aarNoRules = AndroidJunkGenerator(
+                tempRoot.resolve("work2").path,
+                tempRoot.resolve("out2").path,
+                "com.host.sameprefix",
+                20,
+                1,
+                "v34_",
+                policy34.copy(
+                    consumerKeepMode = JunkConsumerKeepMode.NONE,
+                    manifestActivityLimit = JunkManifestActivityLimit.ALL,
+                ),
+                logReport = false,
+            ).startGenerate()
+            ZipFile(aarNoRules).use { zip ->
+                assertNull(zip.getEntry("proguard.txt"))
+                val manifest = zip.getInputStream(zip.getEntry("AndroidManifest.xml")).reader().readText()
+                assertTrue(Regex("<activity ").findAll(manifest).count() >= 20)
+            }
+        } finally {
+            tempRoot.deleteRecursively()
         }
     }
 
